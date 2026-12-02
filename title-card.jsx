@@ -122,7 +122,7 @@ function Hero() {
           </div>
           <div className="portrait-wrap">
             <div className="portrait-hex"><HexEcho /></div>
-            <div className="portrait"><img src="assets/cartoon_self_wrench.png" alt="Krishna Ramos Jain" /></div>
+            <div className="portrait"><img src={window.mediaUrl('assets/cartoon_self_wrench.png')} alt="Krishna Ramos Jain" /></div>
           </div>
         </div>
       </div>

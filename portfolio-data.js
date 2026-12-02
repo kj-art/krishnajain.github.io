@@ -1,7 +1,16 @@
-// Shared portfolio content.
-// Edit this file. Both "Portfolio - Title Card.html" and the RPG iso page
-// (and any future direction) read from here, so changes show up everywhere.
+// Shared portfolio content. Edit this file; index.html + title-card.jsx read from it.
 // No JSX, no React; just data + small helper functions.
+
+// Media (assets/, resume files) loads from the live site whenever this page is
+// opened somewhere else (e.g. the design project), so those files don't need to
+// live alongside the code. On the live site, paths stay relative.
+window.LIVE_SITE = 'https://krishnajain.com/';
+window.mediaUrl = (p) => {
+  if (typeof p !== 'string' || /^(https?:|data:|blob:|\/\/)/.test(p)) return p;
+  const live = new URL(window.LIVE_SITE).hostname.replace(/^www\./, '');
+  const here = window.location.hostname.replace(/^www\./, '');
+  return here === live ? p : window.LIVE_SITE + p.replace(/^\.?\//, '');
+};
 
 window.PORTFOLIO = {
 
@@ -273,3 +282,12 @@ window.parseEmphasis = function(text) {
   if (last < text.length) out.push(text.slice(last));
   return out;
 };
+
+// Rewrite local media paths to the live site when not running on it.
+(function fixMedia(o) {
+  for (const k in o) {
+    const v = o[k];
+    if (typeof v === 'string') { if (/^assets\/|\.(pdf|docx)$/i.test(v)) o[k] = window.mediaUrl(v); }
+    else if (v && typeof v === 'object') fixMedia(v);
+  }
+})(window.PORTFOLIO);
