@@ -1,15 +1,19 @@
 // Shared portfolio content. Edit this file; index.html + title-card.jsx read from it.
 // No JSX, no React; just data + small helper functions.
 
-// Media (assets/, resume files) loads from the live site whenever this page is
-// opened somewhere else (e.g. the design project), so those files don't need to
-// live alongside the code. On the live site, paths stay relative.
+// On the live site, media paths are used exactly as written.
+// Anywhere else (e.g. a claude.ai artifact, which blocks requests to outside
+// addresses), media loads from copies stored next to this file: assets/ stays
+// relative, and GIFs hosted in the kj-art/public GitHub repo load from assets/gh/.
 window.LIVE_SITE = 'https://krishnajain.com/';
 window.mediaUrl = (p) => {
-  if (typeof p !== 'string' || /^(https?:|data:|blob:|\/\/)/.test(p)) return p;
+  if (typeof p !== 'string') return p;
   const live = new URL(window.LIVE_SITE).hostname.replace(/^www\./, '');
   const here = window.location.hostname.replace(/^www\./, '');
-  return here === live ? p : window.LIVE_SITE + p.replace(/^\.?\//, '');
+  if (here === live) return p;
+  const gh = p.match(/^https:\/\/github\.com\/kj-art\/public\/blob\/main\/([^?]+)\?raw=true$/);
+  if (gh) return 'assets/gh/' + gh[1];
+  return p;
 };
 
 window.PORTFOLIO = {
@@ -160,7 +164,7 @@ window.PORTFOLIO = {
     ]},
     { src: 'assets/leaf2_color.png',        label: 'Leaf and the Twisted Root, illustration' },
     { label: 'Miya, RPG dialogue portrait', items: [
-      { src: 'https://github.com/kj-art/public/blob/main/miya_portrait_pixel.gif?raw=true',     label: 'Miya, RPG dialogue portrait (Pixquare)' },
+      { src: 'assets/miya_portrait_pixel.gif',     label: 'Miya, RPG dialogue portrait (Pixquare)' },
       { src: 'assets/miya_portrait_animation.gif', label: 'Miya, RPG dialogue portrait (After Effects)' },
       { src: 'assets/miya_spine.gif',              label: 'Miya, RPG dialogue portrait (Spine)' },
       { src: 'assets/miya_spine_bones.gif',        label: 'Miya, Spine skeleton view' },
@@ -181,6 +185,11 @@ window.PORTFOLIO = {
   // Most recent first. To add a post, prepend a new entry.
   // Optional: tag: 'Text' or tag: ['A', 'B'] shows tag chips on the card and post.
   devlogEntries: [
+    { date: 'Dec 2, 2026', title: 'Custom Player in Isometric',
+      desc: "A customizable player means every design option in every view of every frame of every animation, so I adapted Aarthificial's lookup map technique: each spot on the body has a color assigned, like an ID, and clothes are painted once on a texture map that swaps in live for every drawing. Plus a few other techniques for any option that couldn't be painted on.",
+      media: 'assets/custom_iso_walks.gif', mediaType: 'gif', pinned: true,
+      extraMedia: [{ src: 'assets/bangs_shapes.gif', label: 'Bangs shape control, from sphere to card' }],
+      itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1818504/custom-player-in-isometric' },
     { date: 'Oct 15, 2026', title: 'Customizable Pixel Art Player Dialogue Portrait',
       desc: "A fully customizable player portrait built from as few hand-drawn assets as possible. Pixel-safe transforms turn the head around a virtual spheroid while keeping outlines clean, and face shapes tween for fine-grained customization. Layered hair parallaxes and casts shadows, the portrait reacts to scene lighting, and follow-through physics adds secondary motion. Plus lip sync for dialogue.",
       media: 'https://img.youtube.com/vi/Z0XUB54bRD0/hqdefault.jpg', mediaType: 'img', youtube: 'Z0XUB54bRD0', pinned: true,
@@ -196,12 +205,12 @@ window.PORTFOLIO = {
       itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1709823/customizable-pixel-art-player-dialogue-portrait' },
     { date: 'Sep 27, 2026', title: 'Restarting in 3D',
       desc: "2D lighting was too limiting for a ghost story's mood, so I rebuilt in 3D. Billboarded sprites sit in front of the geometry, with X-ray silhouettes when she's behind scenery. A day/night cycle drives the lighting, and her dialogue portrait samples the light her map sprite is catching. New Python tools auto-export portraits, tiles, and character sprites.",
-      media: 'https://img.youtube.com/vi/ZJX6GF89hhw/hqdefault.jpg', mediaType: 'img', youtube: 'ZJX6GF89hhw', pinned: true,
+      media: 'https://img.youtube.com/vi/ZJX6GF89hhw/hqdefault.jpg', mediaType: 'img', youtube: 'ZJX6GF89hhw',
       extraMedia: [{ src: 'assets/python_exporter_tools.png', label: 'Python export tools: iso characters, tiles, dialogue portraits' }],
       itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1679720/restarting-in-3d-and-some-thoughts-on-ai' },
     { date: 'Jun 20, 2026', title: 'Miya traditional pixel animation in Pixquare',
       desc: "Sometimes the old ways are the best. I created a speed line script in Aseprite to make that part of the process easier. As much as possible, I've kept different lighting on different layers in case I want to use dynamic lighting. This is particularly important with the rim lighting, which is actively destructive to the art underneath it.",
-      media: 'https://github.com/kj-art/public/blob/main/miya_portrait_pixel.gif?raw=true', mediaType: 'gif',
+      media: 'assets/miya_portrait_pixel.gif', mediaType: 'gif',
       extraMedia: [
         { src: 'assets/Miya_angry_pixel_timelapse.mp4', label: 'Timelapse' },
         { src: 'assets/speed_lines_script.png', label: 'Speed line script in Aseprite' },
@@ -287,7 +296,7 @@ window.parseEmphasis = function(text) {
 (function fixMedia(o) {
   for (const k in o) {
     const v = o[k];
-    if (typeof v === 'string') { if (/^assets\/|\.(pdf|docx)$/i.test(v)) o[k] = window.mediaUrl(v); }
+    if (typeof v === 'string') { if (/^assets\/|\.(pdf|docx)$|^https:\/\/github\.com\/kj-art\/public\//i.test(v)) o[k] = window.mediaUrl(v); }
     else if (v && typeof v === 'object') fixMedia(v);
   }
 })(window.PORTFOLIO);
