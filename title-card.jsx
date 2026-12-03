@@ -323,19 +323,29 @@ function Pipeline() {
 
 // ─── GALLERY ────────────────────────────────────────────────────────
 function Gallery() {
-  const [lightbox, setLightbox] = useState(null);
-  const [groupView, setGroupView] = useState(null);
+  // Every image in display order. A group's images sit together in the run,
+  // so the arrows step through a group and then carry on to the next piece.
+  const run = [];
+  const starts = galleryItems.map(it => {
+    const at = run.length;
+    if (Array.isArray(it.items)) it.items.forEach((sub, si) => run.push({ ...sub, group: it.label, gi: si, gn: it.items.length }));
+    else run.push(it);
+    return at;
+  });
+  const [view, setView] = useState(null);
+  const step = (d) => setView(v => (v + d + run.length) % run.length);
+  const touchX = React.useRef(null);
   useEffect(() => {
+    if (view === null) return;
     const h = (e) => {
-      if (groupView) {
-        if (e.key === 'Escape') setGroupView(null);
-        else if (e.key === 'ArrowLeft') setGroupView(v => ({ ...v, index: (v.index - 1 + v.items.length) % v.items.length }));
-        else if (e.key === 'ArrowRight') setGroupView(v => ({ ...v, index: (v.index + 1) % v.items.length }));
-      } else if (e.key === 'Escape') setLightbox(null);
+      if (e.key === 'Escape') setView(null);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [groupView]);
+  }, [view]);
+  const cur = view === null ? null : run[view];
   return (
     <section id="art" className="section magenta-wash">
       <div className="wrap">
@@ -343,7 +353,7 @@ function Gallery() {
         <div className="gallery-grid">
           {galleryItems.map((it, i) => (
             Array.isArray(it.items) ? (
-              <div className="gal-item gal-group" key={i} onClick={() => setGroupView({ items: it.items, index: 0, label: it.label })}>
+              <div className="gal-item gal-group" key={i} onClick={() => setView(starts[i])}>
                 <div className="gal-stack">
                   {it.items.map((sub, si) => {
                     const n = it.items.length;
@@ -361,7 +371,7 @@ function Gallery() {
                 <div className="gal-label">{it.label}</div>
               </div>
             ) : (
-              <div className="gal-item" key={i} onClick={() => setLightbox(it)}>
+              <div className="gal-item" key={i} onClick={() => setView(starts[i])}>
                 {it.type === 'video'
                   ? <video src={it.src} autoPlay loop muted playsInline onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />
                   : <img src={it.src} alt={it.label} loading="lazy" onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />}
@@ -371,24 +381,23 @@ function Gallery() {
           ))}
         </div>
       </div>
-      {lightbox && (
-        <div className="lightbox" onClick={() => setLightbox(null)}>
-          <button className="lightbox-close" onClick={() => setLightbox(null)}>×</button>
-          {lightbox.type === 'video'
-            ? <video src={lightbox.src} autoPlay loop muted playsInline controls onClick={e => e.stopPropagation()} />
-            : <img src={lightbox.src} alt={lightbox.label} onClick={e => e.stopPropagation()} />}
-        </div>
-      )}
-      {groupView && (
-        <div className="lightbox" onClick={() => setGroupView(null)}>
-          <button className="lightbox-close" onClick={() => setGroupView(null)}>×</button>
-          <button className="scrub-arrow left" onClick={e => { e.stopPropagation(); setGroupView(v => ({ ...v, index: (v.index - 1 + v.items.length) % v.items.length })); }}>‹</button>
-          <button className="scrub-arrow right" onClick={e => { e.stopPropagation(); setGroupView(v => ({ ...v, index: (v.index + 1) % v.items.length })); }}>›</button>
-          {/\.(mp4|webm|mov)$/i.test(groupView.items[groupView.index].src)
-            ? <video key={groupView.index} src={groupView.items[groupView.index].src} autoPlay loop muted playsInline controls onClick={e => e.stopPropagation()} />
-            : <img key={groupView.index} src={groupView.items[groupView.index].src} alt={groupView.items[groupView.index].label} onClick={e => e.stopPropagation()} />}
+      {cur && (
+        <div className="lightbox" onClick={() => setView(null)}
+          onTouchStart={e => { touchX.current = e.touches[0].clientX; }}
+          onTouchEnd={e => {
+            if (touchX.current === null) return;
+            const dx = e.changedTouches[0].clientX - touchX.current;
+            touchX.current = null;
+            if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+          }}>
+          <button className="lightbox-close" aria-label="Close" onClick={() => setView(null)}>×</button>
+          <button className="scrub-arrow left" aria-label="Previous piece" onClick={e => { e.stopPropagation(); step(-1); }}>‹</button>
+          <button className="scrub-arrow right" aria-label="Next piece" onClick={e => { e.stopPropagation(); step(1); }}>›</button>
+          {cur.type === 'video' || /\.(mp4|webm|mov)$/i.test(cur.src)
+            ? <video key={view} src={cur.src} autoPlay loop muted playsInline controls onClick={e => e.stopPropagation()} />
+            : <img key={view} src={cur.src} alt={cur.group ? `${cur.label}, ${cur.group}` : cur.label} onClick={e => e.stopPropagation()} />}
           <div className="scrub-counter" onClick={e => e.stopPropagation()}>
-            {groupView.index + 1} / {groupView.items.length} — {groupView.items[groupView.index].label}
+            {cur.group ? `${cur.group}, ${cur.gi + 1} / ${cur.gn}: ${cur.label}` : cur.label}
           </div>
         </div>
       )}
