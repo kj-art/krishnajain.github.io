@@ -572,7 +572,7 @@ function Devlog() {
               <a href={`https://www.youtube.com/watch?v=${open.youtube}`} target="_blank" rel="noopener" style={{ display: 'inline-block', marginBottom: 20 }}>Video not loading? Watch on YouTube →</a>
             )}
             {(!open.youtube || (open.extraMedia || []).length > 0) && <div className="modal-gallery">
-              {(open.youtube ? (open.extraMedia || []).map(m => ({ ...m, _cap: true })) : [{ src: open.media, label: open.title }, ...(open.extraMedia || [])]).map((m, j) => (
+              {(open.youtube ? (open.extraMedia || []).map(m => ({ ...m, _cap: true })) : [{ src: open.media, label: open.mediaLabel || open.title, _cap: !!open.mediaLabel }, ...(open.extraMedia || [])]).map((m, j) => (
                 <div className="gi" key={j} onClick={() => setLightbox(m)}>
                   {/\.(mp4|webm|mov)$/i.test(m.src)
                     ? <video src={m.src} muted loop playsInline autoPlay />

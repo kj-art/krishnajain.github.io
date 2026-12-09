@@ -192,10 +192,11 @@ window.PORTFOLIO = {
   // ─── DEVLOG ──────────────────────────────────────────────────────
   // Most recent first. To add a post, prepend a new entry.
   // Optional: tag: 'Text' or tag: ['A', 'B'] shows tag chips on the card and post.
+  // Optional: mediaLabel: 'Text' captions the lead image inside the open post (never on the card).
   devlogEntries: [
     { date: 'Dec 9, 2026', title: 'Replacing Articy: The Dialogue Editor',
       desc: "Writing in Articy meant too much friction to communicate stage direction to Unity, so I built an integrated dialogue editor in Unity, instead. Dialogue appears directly in the dialogue box, and I attach stage direction directly to letters in the dialogue and curate settings with UI instead of cryptic inline markup text. I've added quality of life improvements like spellcheck, custom dictionaries, and automatic soft hyphens.",
-      media: 'assets/beat_bank.gif', mediaType: 'gif',
+      media: 'assets/beat_bank.gif', mediaType: 'gif', mediaLabel: "The beat bank: a deleted letter's beat waiting to be reassigned",
       extraMedia: [{ src: 'assets/split_line.gif', label: 'Splitting and joining lines, with beats preserved' }],
       itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1815732/replacing-articy-the-dialogue-editor' },
     { date: 'Dec 2, 2026', title: 'Custom Player in Isometric',
