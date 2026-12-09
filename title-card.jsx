@@ -443,20 +443,89 @@ function Devlog() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // ─── Extra thumbnails ───
+  // A card shorter than the tallest card in its row shows its post's extra
+  // images under the lead image: every one that fits without making the card
+  // taller than that tallest card, skipping any too tall, in post order.
+  const gridRef = React.useRef(null);
+  const dims = React.useRef({});            // src -> height / width
+  const [tick, setTick] = useState(0);
+  const relayout = () => setTick(t => t + 1);
+  const [extraCount, setExtraCount] = useState({});
+  const isVid = (src) => /\.(mp4|webm|mov)$/i.test(src);
+
+  useEffect(() => {
+    devlogEntries.forEach(e => (e.extraMedia || []).forEach(m => {
+      if (dims.current[m.src]) return;
+      if (isVid(m.src)) {
+        const v = document.createElement('video');
+        v.preload = 'metadata'; v.muted = true;
+        v.onloadedmetadata = () => { if (v.videoWidth) { dims.current[m.src] = v.videoHeight / v.videoWidth; relayout(); } };
+        v.src = m.src;
+      } else {
+        const im = new Image();
+        im.onload = () => { if (im.naturalWidth) { dims.current[m.src] = im.naturalHeight / im.naturalWidth; relayout(); } };
+        im.src = m.src;
+      }
+    }));
+    const ro = new ResizeObserver(relayout);
+    if (gridRef.current) ro.observe(gridRef.current);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const cards = [...grid.children];
+    const rows = {};
+    cards.forEach((c, i) => { (rows[c.offsetTop] = rows[c.offsetTop] || []).push(i); });
+    const next = {};
+    Object.values(rows).forEach(idxs => {
+      // Each card's own height without extras (the grid stretches cards, so add up their parts).
+      const base = idxs.map(i => {
+        let h = cards[i].offsetHeight - cards[i].clientHeight;
+        for (const ch of cards[i].children) if (!ch.classList.contains('devlog-extras')) h += ch.offsetHeight;
+        return h;
+      });
+      const max = Math.max(...base);
+      idxs.forEach((i, k) => {
+        const w = cards[i].clientWidth;
+        let h = base[k];
+        const picks = [];
+        (devlogEntries[i].extraMedia || []).forEach((m, j) => {
+          const r = dims.current[m.src];
+          if (!r) return;
+          const add = w * r + 3;                // image plus its bottom border
+          if (h + add > max + 0.5) return;
+          h += add; picks.push(j);
+        });
+        if (picks.length) next[i] = picks;
+      });
+    });
+    setExtraCount(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+  }, [tick]);
+
   return (
     <section id="devlog" className="section">
       <div className="wrap">
         <div className="plaque-row"><div className="plaque brown"><span className="n">05</span>DEVLOG</div><span className="plaque-sub">From the Studio</span></div>
-        <div className="devlog-grid">
+        <div className="devlog-grid" ref={gridRef}>
           {devlogEntries.map((e, i) => (
             <div className="devlog-card" key={i} onClick={() => setOpen(e)}>
               {e.youtube
                 ? <div className="devlog-media devlog-yt"><iframe src={`https://www.youtube-nocookie.com/embed/${e.youtube}?autoplay=1&mute=1&loop=1&playlist=${e.youtube}&controls=0&modestbranding=1&playsinline=1&rel=0`} title={e.title} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" tabIndex={-1} loading="lazy"></iframe></div>
                 : e.media && /\.(mp4|webm|mov)$/i.test(e.media)
-                ? <video className="devlog-media" src={e.media} muted loop playsInline autoPlay preload="metadata" />
+                ? <video className="devlog-media" src={e.media} muted loop playsInline autoPlay preload="metadata" onLoadedMetadata={relayout} />
                 : e.media
-                ? <img className="devlog-media" src={e.media} alt={e.title} loading="lazy" onError={ev => ev.currentTarget.style.display = 'none'} />
+                ? <img className="devlog-media" src={e.media} alt={e.title} loading="lazy" onLoad={relayout} onError={ev => { ev.currentTarget.style.display = 'none'; relayout(); }} />
                 : <div className="devlog-media-placeholder">IMAGE COMING SOON</div>}
+              {extraCount[i] && (
+                <div className="devlog-extras">
+                  {extraCount[i].map(j => e.extraMedia[j]).map((m, j) => isVid(m.src)
+                    ? <video key={j} className="devlog-media" src={m.src} muted loop playsInline autoPlay />
+                    : <img key={j} className="devlog-media" src={m.src} alt={m.label || ''} />)}
+                </div>
+              )}
               <div className="devlog-body">
                 <div className="devlog-meta">
                   <div className="devlog-tags">
