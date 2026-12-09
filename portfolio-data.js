@@ -16,6 +16,14 @@ window.mediaUrl = (p) => {
   return p;
 };
 
+// Shape of a media file, from media-dims.js (written automatically on each
+// deploy), as a CSS aspect-ratio. Lets the page reserve space before the file
+// loads. Undefined for files it doesn't list, which then size as they load.
+window.mediaRatio = (src) => {
+  const d = (window.MEDIA_DIMS || {})[String(src || '').split('?')[0].split('/').pop()];
+  return d ? `${d[0]} / ${d[1]}` : undefined;
+};
+
 window.PORTFOLIO = {
 
   // ─── IDENTITY ────────────────────────────────────────────────────

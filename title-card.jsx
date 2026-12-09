@@ -4,6 +4,7 @@
 // the portrait's own palette only (cobalt, magenta, tan, brown, cream, ink).
 
 const { useState, useEffect } = React;
+const mediaRatio = window.mediaRatio || (() => undefined);
 
 // ─── SHARED CONTENT ─────────────────────────────────────────────────
 // All copy, data, and links live in portfolio-data.js (loaded before this
@@ -373,8 +374,8 @@ function Gallery() {
             ) : (
               <div className="gal-item" key={i} onClick={() => setView(starts[i])}>
                 {it.type === 'video'
-                  ? <video src={it.src} autoPlay loop muted playsInline onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />
-                  : <img src={it.src} alt={it.label} loading="lazy" onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />}
+                  ? <video src={it.src} style={{ aspectRatio: mediaRatio(it.src) }} autoPlay loop muted playsInline onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />
+                  : <img src={it.src} style={{ aspectRatio: mediaRatio(it.src) }} alt={it.label} loading="lazy" onError={e => e.currentTarget.closest('.gal-item').style.display = 'none'} />}
                 <div className="gal-label">{it.label}</div>
               </div>
             )
@@ -515,15 +516,15 @@ function Devlog() {
               {e.youtube
                 ? <div className="devlog-media devlog-yt"><iframe src={`https://www.youtube-nocookie.com/embed/${e.youtube}?autoplay=1&mute=1&loop=1&playlist=${e.youtube}&controls=0&modestbranding=1&playsinline=1&rel=0`} title={e.title} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" tabIndex={-1} loading="lazy"></iframe></div>
                 : e.media && /\.(mp4|webm|mov)$/i.test(e.media)
-                ? <video className="devlog-media" src={e.media} muted loop playsInline autoPlay preload="metadata" onLoadedMetadata={relayout} />
+                ? <video className="devlog-media" src={e.media} style={{ aspectRatio: mediaRatio(e.media) }} muted loop playsInline autoPlay preload="metadata" onLoadedMetadata={relayout} />
                 : e.media
-                ? <img className="devlog-media" src={e.media} alt={e.title} loading="lazy" onLoad={relayout} onError={ev => { ev.currentTarget.style.display = 'none'; relayout(); }} />
+                ? <img className="devlog-media" src={e.media} style={{ aspectRatio: mediaRatio(e.media) }} alt={e.title} loading="lazy" onLoad={relayout} onError={ev => { ev.currentTarget.style.display = 'none'; relayout(); }} />
                 : <div className="devlog-media-placeholder">IMAGE COMING SOON</div>}
               {extraCount[i] && (
                 <div className="devlog-extras">
                   {extraCount[i].map(j => e.extraMedia[j]).map((m, j) => isVid(m.src)
-                    ? <video key={j} className="devlog-media" src={m.src} muted loop playsInline autoPlay />
-                    : <img key={j} className="devlog-media" src={m.src} alt={m.label || ''} />)}
+                    ? <video key={j} className="devlog-media" src={m.src} style={{ aspectRatio: mediaRatio(m.src) }} muted loop playsInline autoPlay />
+                    : <img key={j} className="devlog-media" src={m.src} style={{ aspectRatio: mediaRatio(m.src) }} alt={m.label || ''} />)}
                 </div>
               )}
               <div className="devlog-body">
