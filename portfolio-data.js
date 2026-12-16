@@ -194,6 +194,11 @@ window.PORTFOLIO = {
   // Optional: tag: 'Text' or tag: ['A', 'B'] shows tag chips on the card and post.
   // Optional: mediaLabel: 'Text' captions the lead image inside the open post (never on the card).
   devlogEntries: [
+    { date: 'Dec 16, 2026', title: 'The Dialogue Editor: Emotional Storytelling',
+      desc: "Portrait animations (\"moods\") and isometric map animations (\"emotes\") now have per-character lists that track how often each is used and flag promised animations that don't have art yet. The new angry mood needed hair that rises without physics, so I added animatable push, point, and stiffness controls. On dialogue choices, the thinking animation borrows the facial expression of whichever option is hovered, and manpu (anime's popping veins and sweat drops) overlay the isometric character so it reacts along with the portrait.",
+      media: 'assets/hair_angry.gif', mediaType: 'gif', mediaLabel: 'The angry mood, with hair raised by the new push controls',
+      extraMedia: [{ src: 'assets/think_choice.gif', label: "Thinking on a choice, borrowing the hovered option's expression" }],
+      itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1855978/the-dialogue-editor-emotional-storytelling' },
     { date: 'Dec 9, 2026', title: 'Replacing Articy: The Dialogue Editor',
       desc: "Writing in Articy meant too much friction to communicate stage direction to Unity, so I built an integrated dialogue editor in Unity, instead. Dialogue appears directly in the dialogue box, and I attach stage direction (represented in units I call \"beats\") directly to letters in the dialogue and curate settings with UI instead of cryptic inline markup text. I've added quality of life improvements like spellcheck, custom dictionaries, and automatic soft hyphens.",
       media: 'assets/beat_bank.gif', mediaType: 'gif', mediaLabel: "The beat bank: a deleted letter's beat waiting to be reassigned",
