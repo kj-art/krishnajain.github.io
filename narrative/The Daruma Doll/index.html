@@ -106,9 +106,10 @@
       // at the game's scale of 3, and the page gave it 960x600): the screen, in art pixels, made 3, 2 or 1 times as
       // big - the biggest that fits the window with the panel beside it - in the display's own pixels, so one art
       // pixel is exactly that many of them. Never off the grid (his: whole-number scaling only). The game reads its
-      // scale back from the size (WebScene.Scale). Chosen once, as it loads.
+      // scale from the page (WebScene.Scale - not from its own size, which as it starts is still the build's default,
+      // 640x360, so it came out 1 and everything was tiny). Chosen once, as it loads.
       const SCREEN_WIDTH = 640, SCREEN_HEIGHT = 360, LARGEST = 3;
-      (function size() {
+      const gameScale = (function size() {
         const ratio = window.devicePixelRatio || 1;
         const roomWide = window.innerWidth - 32 - 16 - 260, roomHigh = window.innerHeight - 32;    // the page's padding, the gap, the panel's least
         let scale = LARGEST;
@@ -119,6 +120,7 @@
         canvas.style.width = canvas.width / ratio + "px";
         canvas.style.height = canvas.height / ratio + "px";
         document.getElementById("panel").style.maxHeight = canvas.height / ratio + "px";
+        return scale;
       })();
       const loadingDiv = document.getElementById("loading");
       const bar = document.getElementById("bar");
@@ -333,6 +335,7 @@
 
       // What the game tells the page (WebScene.jslib).
       window.GhostTownScene = {
+        scale: gameScale,
         ready() {
           ready = true;
           lock(running);
