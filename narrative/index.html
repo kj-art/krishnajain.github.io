@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <!--
+    A SCENE EXPORTED FOR THE WEB (DESIGN_NOTES D9, under WHERE IT RUNS; WebExport, WebScene): the game, and beside it
+    the scene's settings - the Play window's questions (questions.json, written by the export). Kept in the browser
+    between visits; locked from Play until Stop or the dialogue's end; each question flashing as the flow reads it;
+    Stop blinking once the dialogue is over, to run it again. NOTHING OF THE GAME UNTIL PLAY (his: "can we also not
+    show the map before they press play? it's confusing. they're gonna think something's supposed to happen. just
+    have the play button keep blinking at the beginning once it's loaded") - and again after Stop, until Play.
+    ON IT, WHAT TO DO (his: "instructions about the question panel, and an instruction to press start, with an arrow
+    pointing towards the start button"): the scene's name, what the panel is for, and Press Play - the arrow turned
+    toward Play wherever it is, beside the game or below it.
+  -->
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>GhostTown_3D</title>
+    <style>
+      /* NARROWER WINDOWS (his report: Chrome's tabs down the side pushed the panel off): the game stays its size - it
+         can't scale off the pixel grid - so the panel narrows to 260px, then goes below the game. */
+      html, body { margin: 0; padding: 0; background: #16161b; color: #d8d6de; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+      #page { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 16px; padding: 16px; }
+      #game { position: relative; flex: none; }
+      #unity-canvas { display: block; background: #000; }
+      #cover { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; justify-content: center; padding: 0 64px; box-sizing: border-box; color: #b9b7c2; }
+      #cover h1 { margin: 0 0 14px; font-size: 22px; color: #f0eef5; }
+      #cover p { margin: 0 0 10px; max-width: 520px; line-height: 1.5; }
+      #cover .start { position: absolute; right: 28px; bottom: 24px; display: flex; align-items: center; gap: 10px; font-size: 18px; color: #f0eef5; }
+      #cover .start svg { width: 34px; height: 34px; flex: none; }
+      #cover:not(.loaded) > * { visibility: hidden; }
+      #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #9a98a3; }
+      #bar { width: 240px; height: 6px; background: #2a2a33; border-radius: 3px; overflow: hidden; }
+      #bar-full { width: 0; height: 100%; background: #8f86d8; }
+      #panel { flex: 0 1 340px; min-width: 260px; max-height: 600px; display: flex; flex-direction: column; background: #1f1f26; border: 1px solid #2f2f3a; border-radius: 6px; }
+      #panel h1 { font-size: 16px; margin: 0; padding: 12px 14px 4px; color: #f0eef5; }
+      #panel .intro { padding: 0 14px 8px; color: #9a98a3; font-size: 12px; }
+      #questions { flex: 1; overflow-y: auto; padding: 0 14px 8px; }
+      #questions h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8f86d8; margin: 14px 0 4px; }
+      .q { padding: 6px 6px; margin: 0 -6px; border-radius: 4px; }
+      .q .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .q label { overflow-wrap: anywhere; }
+      .q input[type=number], .q input[type=text], .q select { width: 120px; flex: none; background: #2a2a33; color: #e8e6ee; border: 1px solid #3a3a46; border-radius: 3px; padding: 3px 5px; font: inherit; }
+      .q input[type=checkbox] { flex: none; width: 16px; height: 16px; }
+      .q .why { color: #85838e; font-size: 11px; margin-top: 2px; overflow-wrap: anywhere; }
+      .q.flash { animation: flash 0.9s ease-out; }
+      @keyframes flash { from { background: rgba(143, 134, 216, 0.55); } to { background: transparent; } }
+      .locked .q input, .locked .q select { opacity: 0.55; }
+      #buttons { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid #2f2f3a; }
+      #buttons button { font: inherit; padding: 6px 12px; border-radius: 4px; border: 1px solid #3a3a46; background: #2a2a33; color: #e8e6ee; cursor: pointer; }
+      #buttons button:disabled { opacity: 0.4; cursor: default; }
+      #buttons .spacer { flex: 1; }
+      #buttons #play { background: #4b4590; border-color: #6a62c0; }
+      #buttons #play.blink { animation: blink-play 1s steps(1) infinite; }
+      @keyframes blink-play { 50% { background: #8f86d8; border-color: #c4bef5; } }
+      #stop.blink { animation: blink 1s steps(1) infinite; }
+      @keyframes blink { 50% { background: #b8475a; border-color: #e0687c; } }
+      #none { color: #85838e; font-size: 12px; padding: 8px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="page">
+      <div id="game">
+        <canvas id="unity-canvas" width="960" height="600" tabindex="-1" style="width: 960px; height: 600px"></canvas>
+        <div id="cover">
+          <h1 id="cover-title"></h1>
+          <p id="cover-panel"></p>
+          <p>Each answer flashes in the panel as the scene reads it. Once the dialogue is over you can walk around; Stop puts everything back to run it again.</p>
+          <div class="start">Press Play to start
+            <svg id="cover-arrow" viewBox="0 0 24 24"><path d="M3 12h15M12 5l7 7-7 7" fill="none" stroke="#8f86d8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <div id="loading"><div>Loading...</div><div id="bar"><div id="bar-full"></div></div></div>
+      </div>
+      <div id="panel">
+        <h1 id="title">Scene</h1>
+        <div class="intro">What the scene's checks read, before it starts. Your answers are kept for next time.</div>
+        <div id="questions"></div>
+        <div id="buttons">
+          <button id="reset" title="Every answer back to where it starts in the game.">Start values</button>
+          <span class="spacer"></span>
+          <button id="stop" disabled>Stop</button>
+          <button id="play" disabled>Play</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="Build/narrative.loader.js"></script>
+    <script>
+      const BOOLEAN = 0, NUMBER = 1;
+      let unity = null, questions = null, answers = null;
+      let ready = false, running = false, pendingPlay = false;
+      const panel = document.getElementById("panel");
+      const list = document.getElementById("questions");
+      const playButton = document.getElementById("play");
+      const stopButton = document.getElementById("stop");
+      const resetButton = document.getElementById("reset");
+      const coverDiv = document.getElementById("cover");
+
+      // The game hidden, and Play blinking once it can be pressed - before the first Play, and after a Stop.
+      function cover(on) {
+        coverDiv.style.display = on ? "" : "none";
+        coverDiv.classList.toggle("loaded", ready);
+        playButton.classList.toggle("blink", on && ready);
+        aim();
+      }
+
+      // The arrow turned toward Play, from wherever it is.
+      function aim() {
+        const arrow = document.getElementById("cover-arrow");
+        if (coverDiv.style.display === "none") return;
+        const from = arrow.getBoundingClientRect(), to = playButton.getBoundingClientRect();
+        const angle = Math.atan2(to.top + to.height / 2 - (from.top + from.height / 2), to.left + to.width / 2 - (from.left + from.width / 2));
+        arrow.style.transform = "rotate(" + angle + "rad)";
+      }
+      window.addEventListener("resize", aim);
+
+      // ---- The answers, kept in this browser per scene -------------------------------------------------
+
+      const storeKey = () => "ghosttown.scene." + questions.sceneId;
+
+      // ONLY WHAT HE TICKED IS ASKED (the export's window); the rest is answered as he left it - questions.json
+      // carries both. A party place offers only the options he ticked for it.
+      const asked = qs => qs.filter(q => q.asked);
+      const anyAsked = () => questions.slots.some(s => s.asked) || asked(questions.values).length || asked(questions.cards).length;
+      const nameOf = id => (questions.playable.find(c => c.id === id) || { name: id }).name;
+      const firstOffered = s => s.options.includes("") || !s.options.length ? "" : s.options[0];
+
+      // Who's in a place: the visitor's answer where it's asked, his where it isn't.
+      const member = slot => (questions.slots[slot].asked ? answers.party[slot] : questions.slots[slot].answer) || "";
+
+      function startAnswers() {
+        return {
+          values: Object.fromEntries(questions.values.map(q => [q.key, q.start])),
+          cards: Object.fromEntries(questions.cards.map(q => [q.key, 0])),
+          party: questions.slots.map(firstOffered),
+        };
+      }
+
+      // Last time's in this browser, where they still fit; else what the export carried (his own answers).
+      function loadAnswers() {
+        const given = {
+          values: Object.fromEntries(questions.values.map(q => [q.key, q.answer])),
+          cards: Object.fromEntries(questions.cards.map(q => [q.key, q.answer])),
+          party: questions.slots.map(s => s.answer || ""),
+        };
+        try {
+          const kept = JSON.parse(localStorage.getItem(storeKey()) || "null");
+          if (kept) {
+            for (const q of questions.values)
+              if (kept.values && kept.values[q.key] && kept.values[q.key].kind === q.start.kind) given.values[q.key] = kept.values[q.key];
+            for (const q of questions.cards)
+              if (kept.cards && q.key in kept.cards) given.cards[q.key] = kept.cards[q.key];
+            if (Array.isArray(kept.party))
+              questions.slots.forEach((s, i) => { if (typeof kept.party[i] === "string") given.party[i] = kept.party[i]; });
+          }
+        } catch (e) { }
+        questions.slots.forEach((s, i) => { if (s.asked && !s.options.includes(given.party[i])) given.party[i] = firstOffered(s); });
+        return given;
+      }
+
+      function keep() {
+        try { localStorage.setItem(storeKey(), JSON.stringify(answers)); } catch (e) { }
+      }
+
+      // As the game reads them (SceneAnswers).
+      function forGame() {
+        const party = [];
+        for (let slot = 0; slot < questions.slots.length; slot++) {
+          const id = member(slot);
+          if (!id) break;    // nobody here: nobody after either
+          if (!party.includes(id)) party.push(id);
+        }
+        const visits = q => q.asked ? answers.cards[q.key] : q.answer;
+        return JSON.stringify({
+          values: questions.values.map(q => ({ ownerId: q.ownerId, id: q.id, value: q.asked ? answers.values[q.key] : q.answer })),
+          party: party,
+          visits: questions.cards.filter(q => visits(q) > 0).map(q => ({ cardId: q.id, count: visits(q) })),
+        });
+      }
+
+      // ---- Drawn ----------------------------------------------------------------------------------------
+
+      function element(tag, props, children) {
+        const e = Object.assign(document.createElement(tag), props || {});
+        for (const c of children || []) e.append(c);
+        return e;
+      }
+
+      function question(key, label, control, why, tip) {
+        const row = element("div", { className: "row" }, [element("label", { textContent: label, title: tip || label }), control]);
+        const q = element("div", { className: "q" }, [row]);
+        q.dataset.key = key;
+        if (why && why.length)
+          q.append(element("div", { className: "why", textContent: (why.length === 1 ? "Checked: " : "Checked in: ") + why.join("  ·  ") }));
+        return q;
+      }
+
+      function valueControl(q) {
+        const v = answers.values[q.key];
+        let input;
+        if (v.kind === BOOLEAN) {
+          input = element("input", { type: "checkbox", checked: !!v.asBoolean });
+          input.onchange = () => { answers.values[q.key] = { kind: BOOLEAN, asBoolean: input.checked, asNumber: 0, asString: "" }; keep(); };
+        } else if (v.kind === NUMBER) {
+          input = element("input", { type: "number", value: v.asNumber, step: "any" });
+          input.onchange = () => { answers.values[q.key] = { kind: NUMBER, asBoolean: false, asNumber: parseFloat(input.value) || 0, asString: "" }; keep(); };
+        } else {
+          input = element("input", { type: "text", value: v.asString || "" });
+          input.onchange = () => { answers.values[q.key] = { kind: 2, asBoolean: false, asNumber: 0, asString: input.value }; keep(); };
+        }
+        return input;
+      }
+
+      // The options he ticked for this place - anyone already in another place left out.
+      function partySelect(slot) {
+        const current = answers.party[slot] || "";
+        const taken = questions.slots.map((s, i) => i === slot ? "" : member(i));
+        const select = element("select");
+        for (const id of questions.slots[slot].options)
+          if (!id || id === current || !taken.includes(id))
+            select.append(element("option", { value: id, textContent: id ? nameOf(id) : "Nobody", selected: id === current }));
+        select.onchange = () => { answers.party[slot] = select.value; keep(); draw(); };
+        return select;
+      }
+
+      function draw() {
+        list.replaceChildren();
+        if (questions.assumed.length)
+          list.append(element("div", { className: "why", textContent: "Assumed, not asked - the scene's own pin: " + questions.assumed.join("; ") }));
+        if (questions.slots.some(s => s.asked)) {
+          list.append(element("h2", { textContent: "The party" }));
+          let first = true;
+          for (let slot = 0; slot < questions.slots.length; slot++) {
+            if (slot > 0 && !member(slot - 1)) break;    // Ally 2 only once there's an Ally 1
+            if (!questions.slots[slot].asked) continue;
+            list.append(question("party", "Ally " + (slot + 1), partySelect(slot), first ? questions.partyWhy : null));
+            first = false;
+          }
+        }
+        if (asked(questions.values).length) {
+          list.append(element("h2", { textContent: "Values" }));
+          for (const q of asked(questions.values))
+            list.append(question(q.key, q.label, valueControl(q), q.why, q.description ? q.label + " - " + q.description : null));
+        }
+        const seen = asked(questions.cards).filter(q => !q.counted), counted = asked(questions.cards).filter(q => q.counted);
+        if (seen.length) {
+          list.append(element("h2", { textContent: "Seen before" }));
+          for (const q of seen) {
+            const input = element("input", { type: "checkbox", checked: answers.cards[q.key] > 0 });
+            input.onchange = () => { answers.cards[q.key] = input.checked ? Math.max(1, answers.cards[q.key]) : 0; keep(); };
+            list.append(question(q.key, q.label, input, q.why));
+          }
+        }
+        if (counted.length) {
+          list.append(element("h2", { textContent: "Times visited before" }));
+          for (const q of counted) {
+            const input = element("input", { type: "number", value: answers.cards[q.key], min: 0, step: 1 });
+            input.onchange = () => { answers.cards[q.key] = Math.max(0, parseInt(input.value) || 0); keep(); };
+            list.append(question(q.key, q.label, input, q.why));
+          }
+        }
+        if (!anyAsked())
+          list.append(element("div", { id: "none", textContent: "This scene asks nothing before it starts." }));
+        lock(running);
+        aim();    // the panel's height moves Play
+      }
+
+      // LOCKED FROM PLAY UNTIL STOP OR THE DIALOGUE'S END (his).
+      function lock(on) {
+        panel.classList.toggle("locked", on);
+        for (const input of list.querySelectorAll("input, select")) input.disabled = on;
+        resetButton.disabled = on;
+        playButton.disabled = on || !ready;
+      }
+
+      // ---- Play and Stop --------------------------------------------------------------------------------
+
+      playButton.onclick = () => {
+        if (!ready) return;
+        if (stopButton.classList.contains("blink")) {    // a run already over: the board put back first
+          pendingPlay = true;
+          stop();
+          return;
+        }
+        running = true;
+        cover(false);
+        lock(true);
+        stopButton.disabled = false;
+        unity.SendMessage("WebScene", "Play", forGame());
+      };
+
+      function stop() {
+        ready = false;
+        running = false;
+        stopButton.classList.remove("blink");
+        stopButton.disabled = true;
+        lock(false);
+        cover(true);
+        unity.SendMessage("WebScene", "Stop");
+      }
+      stopButton.onclick = () => { pendingPlay = false; stop(); };
+
+      resetButton.onclick = () => { answers = startAnswers(); keep(); draw(); };
+
+      // What the game tells the page (WebScene.jslib).
+      window.GhostTownScene = {
+        ready() {
+          ready = true;
+          lock(running);
+          if (pendingPlay) { pendingPlay = false; playButton.onclick(); }
+          else if (!running) cover(true);
+        },
+        read(key) {
+          for (const q of list.querySelectorAll(".q")) {
+            if (q.dataset.key !== key) continue;
+            q.classList.remove("flash");
+            void q.offsetWidth;    // so the flash starts again
+            q.classList.add("flash");
+          }
+        },
+        // The dialogue over: the settings free again, and Stop blinking until it's pressed (his).
+        finished() {
+          running = false;
+          lock(false);
+          stopButton.disabled = false;
+          stopButton.classList.add("blink");
+        },
+      };
+
+      // ---- Starting up ----------------------------------------------------------------------------------
+
+      // OPENED AS A FILE, NOT FROM A WEB HOST (his report: double-clicked, it said only "Script error"): browsers
+      // won't load the game or its questions that way, so it says what to do instead.
+      if (location.protocol === "file:") {
+        document.getElementById("loading").textContent =
+          "This page has to come from a web server - upload the whole folder (itch.io, a website), or serve it locally.";
+        throw new Error("Opened from a file.");
+      }
+
+      fetch("questions.json").then(r => r.json()).then(q => {
+        questions = q;
+        document.getElementById("title").textContent = q.sceneName;
+        document.getElementById("cover-title").textContent = q.sceneName;
+        document.getElementById("cover-panel").textContent = anyAsked()
+          ? "The panel beside the game is what this scene checks as it plays - who's in your party, what's true so far, which moments you've already seen. Set them however you like before you start; they're kept for your next visit."
+          : "This scene doesn't check anything before it starts - just press Play.";
+        document.title = q.sceneName;
+        answers = loadAnswers();
+        draw();
+      }).catch(() => {
+        list.append(element("div", { id: "none", textContent: "This scene's questions couldn't be loaded." }));
+      });
+
+      createUnityInstance(document.querySelector("#unity-canvas"), {
+        arguments: [],
+        dataUrl: "Build/narrative.data.unityweb",
+        frameworkUrl: "Build/narrative.framework.js.unityweb",
+        codeUrl: "Build/narrative.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "GhostTown_3D",
+        productVersion: "0.1.0",
+      }, progress => {
+        document.getElementById("bar-full").style.width = (100 * progress) + "%";
+      }).then(instance => {
+        unity = instance;
+        document.getElementById("loading").style.display = "none";
+      }).catch(message => alert(message));
+    </script>
+  </body>
+</html>

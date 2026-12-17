@@ -1,0 +1,128 @@
+{
+    "sceneId": "0x0100000000003C44#1",
+    "sceneName": "The Daruma Doll",
+    "assumed": [],
+    "partyWhy": [
+        "4 beats play on Ally 1 or Ally 2",
+        "Miya.inParty",
+        "Neil.inParty"
+    ],
+    "playable": [
+        {
+            "id": "Miya",
+            "name": "Miya"
+        },
+        {
+            "id": "Naomi",
+            "name": "Naomi"
+        },
+        {
+            "id": "Neil",
+            "name": "Neil"
+        }
+    ],
+    "slots": [
+        {
+            "asked": true,
+            "answer": "Neil",
+            "options": [
+                "Miya",
+                "Neil"
+            ]
+        },
+        {
+            "asked": false,
+            "answer": "",
+            "options": [
+                "",
+                "Miya",
+                "Naomi",
+                "Neil"
+            ]
+        }
+    ],
+    "values": [
+        {
+            "key": "5a4a3dca16884e22a376bc30354e449f/c946f5b61db045449d782a7597901d68",
+            "ownerId": "5a4a3dca16884e22a376bc30354e449f",
+            "id": "c946f5b61db045449d782a7597901d68",
+            "label": "DetectiveAgency.active",
+            "description": "",
+            "asked": true,
+            "start": {
+                "kind": 0,
+                "asBoolean": false,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "answer": {
+                "kind": 0,
+                "asBoolean": true,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "why": [
+                "DetectiveAgency.active"
+            ]
+        },
+        {
+            "key": "Player/knowledge",
+            "ownerId": "Player",
+            "id": "knowledge",
+            "label": "Player.knowledge",
+            "description": "",
+            "asked": true,
+            "start": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "answer": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 5.0,
+                "asString": ""
+            },
+            "why": [
+                "Player.knowledge >= 4"
+            ]
+        },
+        {
+            "key": "Player/wit",
+            "ownerId": "Player",
+            "id": "wit",
+            "label": "Player.wit",
+            "description": "",
+            "asked": true,
+            "start": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "answer": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 5.0,
+                "asString": ""
+            },
+            "why": [
+                "Player.wit >= 2"
+            ]
+        }
+    ],
+    "cards": [
+        {
+            "key": "card:0x0100000000003161",
+            "id": "0x0100000000003161",
+            "label": "\"NeilAgency.apologized\" (in Miya Explains)",
+            "asked": true,
+            "counted": false,
+            "answer": 1,
+            "why": [
+                "seen(\"NeilAgency.apologized\")"
+            ]
+        }
+    ]
+}
