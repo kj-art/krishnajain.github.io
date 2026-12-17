@@ -36,7 +36,7 @@
          Stop - no progress to show, so a piece of the bar sweeps across until the scene says it's ready. */
       #bar.looping #bar-full { width: 30%; animation: bar-loop 1.2s ease-in-out infinite; }
       @keyframes bar-loop { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
-      #panel { flex: 0 1 340px; min-width: 260px; max-height: 600px; display: flex; flex-direction: column; background: #1f1f26; border: 1px solid #2f2f3a; border-radius: 6px; }
+      #panel { flex: 0 1 340px; min-width: 260px; display: flex; flex-direction: column; background: #1f1f26; border: 1px solid #2f2f3a; border-radius: 6px; }
       #panel h1 { font-size: 16px; margin: 0; padding: 12px 14px 4px; color: #f0eef5; }
       #panel .intro { padding: 0 14px 8px; color: #9a98a3; font-size: 12px; }
       #questions { flex: 1; overflow-y: auto; padding: 0 14px 8px; }
@@ -65,7 +65,7 @@
   <body>
     <div id="page">
       <div id="game">
-        <canvas id="unity-canvas" width="960" height="600" tabindex="-1" style="width: 960px; height: 600px"></canvas>
+        <canvas id="unity-canvas" tabindex="-1"></canvas>
         <div id="cover">
           <h1 id="cover-title"></h1>
           <p id="cover-panel"></p>
@@ -100,6 +100,26 @@
       const stopButton = document.getElementById("stop");
       const resetButton = document.getElementById("reset");
       const coverDiv = document.getElementById("cover");
+      const canvas = document.getElementById("unity-canvas");
+
+      // THE GAME A WHOLE MULTIPLE OF ITS SCREEN (his: "why is it being cut off" - the box is 1920 screen pixels wide
+      // at the game's scale of 3, and the page gave it 960x600): the screen, in art pixels, made 3, 2 or 1 times as
+      // big - the biggest that fits the window with the panel beside it - in the display's own pixels, so one art
+      // pixel is exactly that many of them. Never off the grid (his: whole-number scaling only). The game reads its
+      // scale back from the size (WebScene.Scale). Chosen once, as it loads.
+      const SCREEN_WIDTH = 640, SCREEN_HEIGHT = 360, LARGEST = 3;
+      (function size() {
+        const ratio = window.devicePixelRatio || 1;
+        const roomWide = window.innerWidth - 32 - 16 - 260, roomHigh = window.innerHeight - 32;    // the page's padding, the gap, the panel's least
+        let scale = LARGEST;
+        while (scale > 1 && (SCREEN_WIDTH * scale / ratio > roomWide || SCREEN_HEIGHT * scale / ratio > roomHigh))
+          scale--;
+        canvas.width = SCREEN_WIDTH * scale;
+        canvas.height = SCREEN_HEIGHT * scale;
+        canvas.style.width = canvas.width / ratio + "px";
+        canvas.style.height = canvas.height / ratio + "px";
+        document.getElementById("panel").style.maxHeight = canvas.height / ratio + "px";
+      })();
       const loadingDiv = document.getElementById("loading");
       const bar = document.getElementById("bar");
 
@@ -360,8 +380,9 @@
         list.append(element("div", { id: "none", textContent: "This scene's questions couldn't be loaded." }));
       });
 
-      createUnityInstance(document.querySelector("#unity-canvas"), {
+      createUnityInstance(canvas, {
         arguments: [],
+        matchWebGLToCanvasSize: false,    // kept the size above, not the page's size times the display's
         dataUrl: "Build/The Daruma Doll.data.unityweb",
         frameworkUrl: "Build/The Daruma Doll.framework.js.unityweb",
         codeUrl: "Build/The Daruma Doll.wasm.unityweb",
