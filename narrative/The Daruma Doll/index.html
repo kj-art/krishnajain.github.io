@@ -31,6 +31,11 @@
       #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #9a98a3; }
       #bar { width: 240px; height: 6px; background: #2a2a33; border-radius: 3px; overflow: hidden; }
       #bar-full { width: 0; height: 100%; background: #8f86d8; }
+      /* DOWNLOADED, NOT YET READY (his: "there's a period between "loading" and the intro text where the screen is
+         just black... can we just have the loading bar loop"): the game starting up, or putting the board back after
+         Stop - no progress to show, so a piece of the bar sweeps across until the scene says it's ready. */
+      #bar.looping #bar-full { width: 30%; animation: bar-loop 1.2s ease-in-out infinite; }
+      @keyframes bar-loop { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
       #panel { flex: 0 1 340px; min-width: 260px; max-height: 600px; display: flex; flex-direction: column; background: #1f1f26; border: 1px solid #2f2f3a; border-radius: 6px; }
       #panel h1 { font-size: 16px; margin: 0; padding: 12px 14px 4px; color: #f0eef5; }
       #panel .intro { padding: 0 14px 8px; color: #9a98a3; font-size: 12px; }
@@ -95,10 +100,14 @@
       const stopButton = document.getElementById("stop");
       const resetButton = document.getElementById("reset");
       const coverDiv = document.getElementById("cover");
+      const loadingDiv = document.getElementById("loading");
+      const bar = document.getElementById("bar");
 
       // The game hidden, and Play blinking once it can be pressed - before the first Play, and after a Stop.
+      // Until the scene is ready, the loading bar instead of the cover's text.
       function cover(on) {
         coverDiv.style.display = on ? "" : "none";
+        loadingDiv.style.display = on && !ready ? "" : "none";
         coverDiv.classList.toggle("loaded", ready);
         playButton.classList.toggle("blink", on && ready);
         aim();
@@ -332,7 +341,7 @@
       // OPENED AS A FILE, NOT FROM A WEB HOST (his report: double-clicked, it said only "Script error"): browsers
       // won't load the game or its questions that way, so it says what to do instead.
       if (location.protocol === "file:") {
-        document.getElementById("loading").textContent =
+        loadingDiv.textContent =
           "This page has to come from a web server - upload the whole folder (itch.io, a website), or serve it locally.";
         throw new Error("Opened from a file.");
       }
@@ -361,10 +370,11 @@
         productName: "GhostTown_3D",
         productVersion: "0.1.0",
       }, progress => {
-        document.getElementById("bar-full").style.width = (100 * progress) + "%";
+        if (progress >= 1) bar.classList.add("looping");
+        else document.getElementById("bar-full").style.width = (100 * progress) + "%";
       }).then(instance => {
         unity = instance;
-        document.getElementById("loading").style.display = "none";
+        bar.classList.add("looping");    // the bar stays until ready() takes it down
       }).catch(message => alert(message));
     </script>
   </body>
