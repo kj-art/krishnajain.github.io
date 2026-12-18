@@ -16,17 +16,23 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>GhostTown_3D</title>
     <style>
-      /* NARROWER WINDOWS (his report: Chrome's tabs down the side pushed the panel off): the game stays its size - it
-         can't scale off the pixel grid - so the panel narrows to 260px, then goes below the game. */
+      /* NARROWER WINDOWS (his report: Chrome's tabs down the side pushed the panel off): the game stays a whole
+         multiple of its screen - it can't scale off the pixel grid - so the panel narrows to 260px beside it, or goes
+         below it (#page.below, chosen in size() below). */
       html, body { margin: 0; padding: 0; background: #16161b; color: #d8d6de; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
       #page { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 16px; padding: 16px; }
       #game { position: relative; flex: none; }
       #unity-canvas { display: block; background: #000; }
-      #cover { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; justify-content: center; padding: 0 64px; box-sizing: border-box; color: #b9b7c2; }
-      #cover h1 { margin: 0 0 14px; font-size: 22px; color: #f0eef5; }
-      #cover p { margin: 0 0 10px; max-width: 520px; line-height: 1.5; }
-      #cover .start { position: absolute; right: 28px; bottom: 24px; display: flex; align-items: center; gap: 10px; font-size: 18px; color: #f0eef5; }
-      #cover .start svg { width: 34px; height: 34px; flex: none; }
+      /* THE COVER'S TEXT SIZED WITH THE GAME (his itch test: on the smallest game the text ran off it): every size in
+         em, from the cover's own font size, which size() sets from the game's width. */
+      #cover { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; justify-content: center; padding: 0 4.5em; box-sizing: border-box; color: #b9b7c2; }
+      #cover h1 { margin: 0 0 0.64em; font-size: 1.57em; color: #f0eef5; }
+      #cover p { margin: 0 0 0.7em; max-width: 37em; line-height: 1.5; }
+      #cover .start { position: absolute; right: 2em; bottom: 1.7em; display: flex; align-items: center; gap: 0.7em; font-size: 1.29em; color: #f0eef5; }
+      #cover .start svg { width: 1.9em; height: 1.9em; flex: none; }
+      /* ON THE SMALLEST GAME, ONE SHORT LINE (his: "cut down to one short line. shrink as needed if there's vital
+         info"): the scene's name, where the panel is, and Press Play - the rest left out. */
+      #cover.short .long, #cover:not(.short) .short-line, #cover-short:empty { display: none; }
       #cover:not(.loaded) > * { visibility: hidden; }
       #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #9a98a3; }
       #bar { width: 240px; height: 6px; background: #2a2a33; border-radius: 3px; overflow: hidden; }
@@ -51,6 +57,11 @@
       @keyframes flash { from { background: rgba(143, 134, 216, 0.55); } to { background: transparent; } }
       .locked .q input, .locked .q select { opacity: 0.55; }
       #buttons { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid #2f2f3a; }
+      /* THE PANEL BELOW THE GAME: as wide as the game, no height cap (the page scrolls), and the buttons first -
+         Play right under the game, the questions after. */
+      #page.below { flex-direction: column; align-items: center; }
+      #page.below #panel { flex: none; box-sizing: border-box; max-width: 100%; }
+      #page.below #buttons { order: -1; border-top: none; border-bottom: 1px solid #2f2f3a; }
       #buttons button { font: inherit; padding: 6px 12px; border-radius: 4px; border: 1px solid #3a3a46; background: #2a2a33; color: #e8e6ee; cursor: pointer; }
       #buttons button:disabled { opacity: 0.4; cursor: default; }
       #buttons .spacer { flex: 1; }
@@ -68,8 +79,9 @@
         <canvas id="unity-canvas" tabindex="-1"></canvas>
         <div id="cover">
           <h1 id="cover-title"></h1>
-          <p id="cover-panel"></p>
-          <p>Each answer flashes in the panel as the scene reads it. Once the dialogue is over you can walk around; Stop puts everything back to run it again.</p>
+          <p id="cover-panel" class="long"></p>
+          <p id="cover-short" class="short-line"></p>
+          <p class="long">Each answer flashes in the panel as the scene reads it. Once the dialogue is over you can walk around; Stop puts everything back to run it again.</p>
           <div class="start">Press Play to start
             <svg id="cover-arrow" viewBox="0 0 24 24"><path d="M3 12h15M12 5l7 7-7 7" fill="none" stroke="#8f86d8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
@@ -108,19 +120,36 @@
       // pixel is exactly that many of them. Never off the grid (his: whole-number scaling only). The game reads its
       // scale from the page (WebScene.Scale - not from its own size, which as it starts is still the build's default,
       // 640x360, so it came out 1 and everything was tiny). Chosen once, as it loads.
+      // THE PANEL BESIDE OR BELOW, WHICHEVER GIVES THE BIGGER GAME (his itch test: "we'll need to reconsider how we're
+      // reading whether to push the controls into their own row. because right now, it's crowding the already limited
+      // space" - kept beside, the game was the smallest and the panel squeezed to its height). A tie keeps it beside,
+      // where it fits there - not on a phone, where even the smallest game leaves no room beside it. Below, only the
+      // buttons have to fit under the game; the questions can scroll.
       const SCREEN_WIDTH = 640, SCREEN_HEIGHT = 360, LARGEST = 3;
-      const gameScale = (function size() {
-        const ratio = window.devicePixelRatio || 1;
-        const roomWide = window.innerWidth - 32 - 16 - 260, roomHigh = window.innerHeight - 32;    // the page's padding, the gap, the panel's least
+      const ratio = window.devicePixelRatio || 1;
+      function biggestFitting(roomWide, roomHigh) {
         let scale = LARGEST;
         while (scale > 1 && (SCREEN_WIDTH * scale / ratio > roomWide || SCREEN_HEIGHT * scale / ratio > roomHigh))
           scale--;
-        canvas.width = SCREEN_WIDTH * scale;
-        canvas.height = SCREEN_HEIGHT * scale;
-        canvas.style.width = canvas.width / ratio + "px";
-        canvas.style.height = canvas.height / ratio + "px";
-        document.getElementById("panel").style.maxHeight = canvas.height / ratio + "px";
         return scale;
+      }
+      const buttonsHigh = (document.getElementById("buttons").offsetHeight || 50) + 2;    // and the panel's border
+      const besideScale = biggestFitting(innerWidth - 32 - 16 - 260, innerHeight - 32);    // the page's padding, the gap, the panel's least
+      const belowScale = biggestFitting(innerWidth - 32, innerHeight - 32 - 16 - buttonsHigh);
+      const panelBelow = belowScale > besideScale || SCREEN_WIDTH * besideScale / ratio > innerWidth - 32 - 16 - 260;
+      const gameScale = panelBelow ? belowScale : besideScale;
+      (function size() {
+        canvas.width = SCREEN_WIDTH * gameScale;
+        canvas.height = SCREEN_HEIGHT * gameScale;
+        const wide = canvas.width / ratio, high = canvas.height / ratio;
+        canvas.style.width = wide + "px";
+        canvas.style.height = high + "px";
+        document.getElementById("page").classList.toggle("below", panelBelow);
+        if (panelBelow) panel.style.width = wide + "px";
+        else panel.style.maxHeight = high + "px";
+        // The cover's text as it was laid out for a game 960 page pixels wide, never under 11px.
+        coverDiv.style.fontSize = Math.max(11, 14 * wide / 960) + "px";
+        coverDiv.classList.toggle("short", gameScale === 1);
       })();
       const loadingDiv = document.getElementById("loading");
       const bar = document.getElementById("bar");
@@ -374,8 +403,11 @@
         document.getElementById("title").textContent = q.sceneName;
         document.getElementById("cover-title").textContent = q.sceneName;
         document.getElementById("cover-panel").textContent = anyAsked()
-          ? "The panel beside the game is what this scene checks as it plays - who's in your party, what's true so far, which moments you've already seen. Set them however you like before you start; they're kept for your next visit."
+          ? "The panel " + (panelBelow ? "below" : "beside") + " the game is what this scene checks as it plays - who's in your party, what's true so far, which moments you've already seen. Set them however you like before you start; they're kept for your next visit."
           : "This scene doesn't check anything before it starts - just press Play.";
+        document.getElementById("cover-short").textContent = anyAsked()
+          ? "The panel " + (panelBelow ? "below" : "to the right") + " sets what this scene checks."
+          : "";
         document.title = q.sceneName;
         answers = loadAnswers();
         draw();
