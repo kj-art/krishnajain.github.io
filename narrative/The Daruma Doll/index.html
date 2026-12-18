@@ -119,38 +119,47 @@
       // big - the biggest that fits the window with the panel beside it - in the display's own pixels, so one art
       // pixel is exactly that many of them. Never off the grid (his: whole-number scaling only). The game reads its
       // scale from the page (WebScene.Scale - not from its own size, which as it starts is still the build's default,
-      // 640x360, so it came out 1 and everything was tiny). Chosen once, as it loads.
+      // 640x360, so it came out 1 and everything was tiny).
       // THE PANEL BESIDE OR BELOW, WHICHEVER GIVES THE BIGGER GAME (his itch test: "we'll need to reconsider how we're
       // reading whether to push the controls into their own row. because right now, it's crowding the already limited
       // space" - kept beside, the game was the smallest and the panel squeezed to its height). A tie keeps it beside,
       // where it fits there - not on a phone, where even the smallest game leaves no room beside it. Below, only the
       // buttons have to fit under the game; the questions can scroll.
+      // CHOSEN AGAIN AS THE WINDOW CHANGES, UNTIL THE GAME TAKES ITS SCALE (his, on the 1x game in a frame with room
+      // for 2x: "is this really the largest canvas that'll fit in this space?" - itch's editor gives its frame its
+      // size after the page has started). The game asks once its download is done (window.GhostTownScene.scale);
+      // after that the size stays.
       const SCREEN_WIDTH = 640, SCREEN_HEIGHT = 360, LARGEST = 3;
-      const ratio = window.devicePixelRatio || 1;
-      function biggestFitting(roomWide, roomHigh) {
-        let scale = LARGEST;
-        while (scale > 1 && (SCREEN_WIDTH * scale / ratio > roomWide || SCREEN_HEIGHT * scale / ratio > roomHigh))
-          scale--;
-        return scale;
-      }
-      const buttonsHigh = (document.getElementById("buttons").offsetHeight || 50) + 2;    // and the panel's border
-      const besideScale = biggestFitting(innerWidth - 32 - 16 - 260, innerHeight - 32);    // the page's padding, the gap, the panel's least
-      const belowScale = biggestFitting(innerWidth - 32, innerHeight - 32 - 16 - buttonsHigh);
-      const panelBelow = belowScale > besideScale || SCREEN_WIDTH * besideScale / ratio > innerWidth - 32 - 16 - 260;
-      const gameScale = panelBelow ? belowScale : besideScale;
-      (function size() {
+      let gameScale = 1, panelBelow = false, scaleTaken = false;
+      function size() {
+        const ratio = window.devicePixelRatio || 1;
+        const biggestFitting = (roomWide, roomHigh) => {
+          let scale = LARGEST;
+          while (scale > 1 && (SCREEN_WIDTH * scale / ratio > roomWide || SCREEN_HEIGHT * scale / ratio > roomHigh))
+            scale--;
+          return scale;
+        };
+        const buttonsHigh = (document.getElementById("buttons").offsetHeight || 50) + 2;    // and the panel's border
+        const besideWide = innerWidth - 32 - 16 - 260;    // the page's padding, the gap, the panel's least
+        const besideScale = biggestFitting(besideWide, innerHeight - 32);
+        const belowScale = biggestFitting(innerWidth - 32, innerHeight - 32 - 16 - buttonsHigh);
+        panelBelow = belowScale > besideScale || SCREEN_WIDTH * besideScale / ratio > besideWide;
+        gameScale = panelBelow ? belowScale : besideScale;
         canvas.width = SCREEN_WIDTH * gameScale;
         canvas.height = SCREEN_HEIGHT * gameScale;
         const wide = canvas.width / ratio, high = canvas.height / ratio;
         canvas.style.width = wide + "px";
         canvas.style.height = high + "px";
         document.getElementById("page").classList.toggle("below", panelBelow);
-        if (panelBelow) panel.style.width = wide + "px";
-        else panel.style.maxHeight = high + "px";
+        panel.style.width = panelBelow ? wide + "px" : "";
+        panel.style.maxHeight = panelBelow ? "" : high + "px";
         // The cover's text as it was laid out for a game 960 page pixels wide, never under 11px.
         coverDiv.style.fontSize = Math.max(11, 14 * wide / 960) + "px";
         coverDiv.classList.toggle("short", gameScale === 1);
-      })();
+        if (questions) coverText();
+      }
+      size();
+      window.addEventListener("resize", () => { if (!scaleTaken) size(); });
       const loadingDiv = document.getElementById("loading");
       const bar = document.getElementById("bar");
 
@@ -364,7 +373,7 @@
 
       // What the game tells the page (WebScene.jslib).
       window.GhostTownScene = {
-        scale: gameScale,
+        get scale() { scaleTaken = true; return gameScale; },    // the game's one read; the size kept from here on
         ready() {
           ready = true;
           lock(running);
@@ -390,6 +399,16 @@
 
       // ---- Starting up ----------------------------------------------------------------------------------
 
+      // What the cover says the panel is - where it is, beside the game or below it.
+      function coverText() {
+        document.getElementById("cover-panel").textContent = anyAsked()
+          ? "The panel " + (panelBelow ? "below" : "beside") + " the game is what this scene checks as it plays - who's in your party, what's true so far, which moments you've already seen. Set them however you like before you start; they're kept for your next visit."
+          : "This scene doesn't check anything before it starts - just press Play.";
+        document.getElementById("cover-short").textContent = anyAsked()
+          ? "The panel " + (panelBelow ? "below" : "to the right") + " sets what this scene checks."
+          : "";
+      }
+
       // OPENED AS A FILE, NOT FROM A WEB HOST (his report: double-clicked, it said only "Script error"): browsers
       // won't load the game or its questions that way, so it says what to do instead.
       if (location.protocol === "file:") {
@@ -402,12 +421,7 @@
         questions = q;
         document.getElementById("title").textContent = q.sceneName;
         document.getElementById("cover-title").textContent = q.sceneName;
-        document.getElementById("cover-panel").textContent = anyAsked()
-          ? "The panel " + (panelBelow ? "below" : "beside") + " the game is what this scene checks as it plays - who's in your party, what's true so far, which moments you've already seen. Set them however you like before you start; they're kept for your next visit."
-          : "This scene doesn't check anything before it starts - just press Play.";
-        document.getElementById("cover-short").textContent = anyAsked()
-          ? "The panel " + (panelBelow ? "below" : "to the right") + " sets what this scene checks."
-          : "";
+        coverText();
         document.title = q.sceneName;
         answers = loadAnswers();
         draw();
