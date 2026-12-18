@@ -440,6 +440,9 @@
           lock(false);
           stopButton.disabled = false;
           stopButton.classList.add("blink");
+          // OUT OF FULL SCREEN WITH IT (his: "it should come out of full screen automatically when the scene's
+          // done (when the stop button starts flashing)"), so the blinking Stop is there to see.
+          if (fullScreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
         },
       };
 
