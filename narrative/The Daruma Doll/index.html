@@ -22,7 +22,19 @@
       html, body { margin: 0; padding: 0; background: #16161b; color: #d8d6de; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
       #page { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 16px; padding: 16px; }
       #game { position: relative; flex: none; }
-      #unity-canvas { display: block; background: #000; }
+      /* TOUCHES ON THE GAME ARE THE GAME'S (his: on his phone, Chrome's bars "keep popping up"): a tap or a drag on
+         it never scrolls the page or zooms it. */
+      #unity-canvas { display: block; background: #000; touch-action: none; }
+      /* FULL SCREEN, THE GAME ALONE (his: "full screen should be triggered by a separate button overlaying the game -
+         one that looks like a full screen button"; the panel left out - "if the settings area is included in that,
+         it'll take too much space"). Not on its own, from Play or anything else (his: "I don't want this doing
+         anything the user isn't expecting"); to stop, the player leaves full screen (his). */
+      #game:fullscreen { display: flex; align-items: center; justify-content: center; background: #000; }
+      #full { position: absolute; top: 8px; right: 8px; z-index: 2; width: 34px; height: 34px; padding: 5px; border: none; border-radius: 4px; background: rgba(0, 0, 0, 0.45); opacity: 0.6; cursor: pointer; touch-action: manipulation; }
+      #full:hover { opacity: 1; }
+      #full svg { display: block; width: 100%; height: 100%; fill: none; stroke: #f0eef5; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      #game:fullscreen #full .enter, #game:not(:fullscreen) #full .leave { display: none; }
+      #game:fullscreen #cover .play-too, #game:fullscreen #cover-arrow { display: none; }
       /* THE COVER'S TEXT SIZED WITH THE GAME (his itch test: on the smallest game the text ran off it): every size in
          em, from the cover's own font size, which size() sets from the game's width. */
       #cover { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; justify-content: center; padding: 0 4.5em; box-sizing: border-box; color: #b9b7c2; }
@@ -34,6 +46,7 @@
          info"): the scene's name, where the panel is, and Press Play - the rest left out. */
       #cover.short .long, #cover:not(.short) .short-line, #cover-short:empty { display: none; }
       #cover:not(.loaded) > * { visibility: hidden; }
+      #cover.loaded { cursor: pointer; }    /* THE COVER STARTS IT TOO (his: "pressing the screen could just start the game, also") */
       #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: #9a98a3; }
       #bar { width: 240px; height: 6px; background: #2a2a33; border-radius: 3px; overflow: hidden; }
       #bar-full { width: 0; height: 100%; background: #8f86d8; }
@@ -82,11 +95,14 @@
           <p id="cover-panel" class="long"></p>
           <p id="cover-short" class="short-line"></p>
           <p class="long">Each answer flashes in the panel as the scene reads it. Once the dialogue is over you can walk around; Stop puts everything back to run it again.</p>
-          <div class="start">Press Play to start
+          <div class="start"><span><span id="start-word">Click</span> here to start<span class="play-too">, or press Play</span></span>
             <svg id="cover-arrow" viewBox="0 0 24 24"><path d="M3 12h15M12 5l7 7-7 7" fill="none" stroke="#8f86d8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
         </div>
         <div id="loading"><div>Loading...</div><div id="bar"><div id="bar-full"></div></div></div>
+        <button id="full" title="Full screen" hidden>
+          <svg viewBox="0 0 24 24"><path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="leave" d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/></svg>
+        </button>
       </div>
       <div id="panel">
         <h1 id="title">Scene</h1>
@@ -125,12 +141,16 @@
       // space" - kept beside, the game was the smallest and the panel squeezed to its height). A tie keeps it beside,
       // where it fits there - not on a phone, where even the smallest game leaves no room beside it. Below, only the
       // buttons have to fit under the game; the questions can scroll.
-      // CHOSEN AGAIN AS THE WINDOW CHANGES, UNTIL THE GAME TAKES ITS SCALE (his, on the 1x game in a frame with room
-      // for 2x: "is this really the largest canvas that'll fit in this space?" - itch's editor gives its frame its
-      // size after the page has started). The game asks once its download is done (window.GhostTownScene.scale);
-      // after that the size stays.
+      // CHOSEN AGAIN WHENEVER THE ROOM CHANGES (his, on the 1x game in a frame with room for 2x: "is this really the
+      // largest canvas that'll fit in this space?" - itch's editor gives its frame its size after the page has
+      // started; and full screen): the window resized, a phone turned, full screen in or out. The game follows in
+      // the same frame (WebScene, reading window.GhostTownScene.scale every frame).
+      // IN FULL SCREEN, the game alone: the biggest multiple that fits the screen, black around it; the page's
+      // layout left as it was, for coming back.
       const SCREEN_WIDTH = 640, SCREEN_HEIGHT = 360, LARGEST = 3;
-      let gameScale = 1, panelBelow = false, scaleTaken = false;
+      const gameDiv = document.getElementById("game");
+      const fullScreen = () => document.fullscreenElement || document.webkitFullscreenElement;
+      let gameScale = 1, panelBelow = false;
       function size() {
         const ratio = window.devicePixelRatio || 1;
         const biggestFitting = (roomWide, roomHigh) => {
@@ -139,27 +159,52 @@
             scale--;
           return scale;
         };
-        const buttonsHigh = (document.getElementById("buttons").offsetHeight || 50) + 2;    // and the panel's border
-        const besideWide = innerWidth - 32 - 16 - 260;    // the page's padding, the gap, the panel's least
-        const besideScale = biggestFitting(besideWide, innerHeight - 32);
-        const belowScale = biggestFitting(innerWidth - 32, innerHeight - 32 - 16 - buttonsHigh);
-        panelBelow = belowScale > besideScale || SCREEN_WIDTH * besideScale / ratio > besideWide;
-        gameScale = panelBelow ? belowScale : besideScale;
+        if (fullScreen())
+          gameScale = biggestFitting(innerWidth, innerHeight);
+        else {
+          const buttonsHigh = (document.getElementById("buttons").offsetHeight || 50) + 2;    // and the panel's border
+          const besideWide = innerWidth - 32 - 16 - 260;    // the page's padding, the gap, the panel's least
+          const besideScale = biggestFitting(besideWide, innerHeight - 32);
+          const belowScale = biggestFitting(innerWidth - 32, innerHeight - 32 - 16 - buttonsHigh);
+          panelBelow = belowScale > besideScale || SCREEN_WIDTH * besideScale / ratio > besideWide;
+          gameScale = panelBelow ? belowScale : besideScale;
+        }
         canvas.width = SCREEN_WIDTH * gameScale;
         canvas.height = SCREEN_HEIGHT * gameScale;
         const wide = canvas.width / ratio, high = canvas.height / ratio;
         canvas.style.width = wide + "px";
         canvas.style.height = high + "px";
-        document.getElementById("page").classList.toggle("below", panelBelow);
-        panel.style.width = panelBelow ? wide + "px" : "";
-        panel.style.maxHeight = panelBelow ? "" : high + "px";
+        if (!fullScreen()) {
+          document.getElementById("page").classList.toggle("below", panelBelow);
+          panel.style.width = panelBelow ? wide + "px" : "";
+          panel.style.maxHeight = panelBelow ? "" : high + "px";
+        }
         // The cover's text as it was laid out for a game 960 page pixels wide, never under 11px.
         coverDiv.style.fontSize = Math.max(11, 14 * wide / 960) + "px";
         coverDiv.classList.toggle("short", gameScale === 1);
         if (questions) coverText();
       }
       size();
-      window.addEventListener("resize", () => { if (!scaleTaken) size(); });
+      window.addEventListener("resize", size);
+      for (const change of ["fullscreenchange", "webkitfullscreenchange"])
+        document.addEventListener(change, () => { size(); aim(); });
+
+      // The full-screen button, where the browser allows it (not an iPhone's).
+      const fullButton = document.getElementById("full");
+      fullButton.hidden = !(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+      // TURNED SIDEWAYS WITH IT (his: "if you go full screen it should turn sideways"), where the browser can - a
+      // phone's; a desktop's refuses, and nothing happens. Leaving full screen lets the phone turn freely again.
+      fullButton.onclick = () => {
+        if (fullScreen()) {
+          (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+          return;
+        }
+        Promise.resolve((gameDiv.requestFullscreen || gameDiv.webkitRequestFullscreen).call(gameDiv))
+          .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape"))
+          .catch(() => { });
+      };
+      // "Tap" where the pointer is a finger.
+      if (matchMedia("(pointer: coarse)").matches) document.getElementById("start-word").textContent = "Tap";
       const loadingDiv = document.getElementById("loading");
       const bar = document.getElementById("bar");
 
@@ -368,12 +413,13 @@
         unity.SendMessage("WebScene", "Stop");
       }
       stopButton.onclick = () => { pendingPlay = false; stop(); };
+      coverDiv.onclick = () => { if (ready && !running) playButton.onclick(); };    // the cover is Play too (his)
 
       resetButton.onclick = () => { answers = startAnswers(); keep(); draw(); };
 
       // What the game tells the page (WebScene.jslib).
       window.GhostTownScene = {
-        get scale() { scaleTaken = true; return gameScale; },    // the game's one read; the size kept from here on
+        get scale() { return gameScale; },    // read by the game every frame
         ready() {
           ready = true;
           lock(running);
