@@ -1,7 +1,9 @@
 {
     "sceneId": "0x0100000000003C44#1",
     "sceneName": "The Daruma Doll",
-    "assumed": [],
+    "assumed": [
+        "Party.size <= 1"
+    ],
     "partyWhy": [
         "5 beats play on Ally 1 or Ally 2",
         "Miya.inParty",
