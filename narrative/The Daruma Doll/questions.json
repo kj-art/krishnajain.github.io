@@ -68,29 +68,6 @@
             ]
         },
         {
-            "key": "Player/knowledge",
-            "ownerId": "Player",
-            "id": "knowledge",
-            "label": "Player.knowledge",
-            "description": "",
-            "asked": true,
-            "start": {
-                "kind": 1,
-                "asBoolean": false,
-                "asNumber": 0.0,
-                "asString": ""
-            },
-            "answer": {
-                "kind": 1,
-                "asBoolean": false,
-                "asNumber": 5.0,
-                "asString": ""
-            },
-            "why": [
-                "Player.knowledge >= 4"
-            ]
-        },
-        {
             "key": "Player/wit",
             "ownerId": "Player",
             "id": "wit",
@@ -111,6 +88,29 @@
             },
             "why": [
                 "Player.wit >= 2"
+            ]
+        },
+        {
+            "key": "Player/knowledge",
+            "ownerId": "Player",
+            "id": "knowledge",
+            "label": "Player.knowledge",
+            "description": "",
+            "asked": true,
+            "start": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "answer": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 5.0,
+                "asString": ""
+            },
+            "why": [
+                "Player.knowledge >= 4"
             ]
         },
         {
