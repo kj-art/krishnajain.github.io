@@ -112,6 +112,29 @@
             "why": [
                 "Player.wit >= 2"
             ]
+        },
+        {
+            "key": "Player/insight",
+            "ownerId": "Player",
+            "id": "insight",
+            "label": "Player.insight",
+            "description": "",
+            "asked": true,
+            "start": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 0.0,
+                "asString": ""
+            },
+            "answer": {
+                "kind": 1,
+                "asBoolean": false,
+                "asNumber": 5.0,
+                "asString": ""
+            },
+            "why": [
+                "Player.insight >= 2"
+            ]
         }
     ],
     "cards": [
