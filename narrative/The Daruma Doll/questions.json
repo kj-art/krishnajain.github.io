@@ -45,29 +45,6 @@
     ],
     "values": [
         {
-            "key": "5a4a3dca16884e22a376bc30354e449f/c946f5b61db045449d782a7597901d68",
-            "ownerId": "5a4a3dca16884e22a376bc30354e449f",
-            "id": "c946f5b61db045449d782a7597901d68",
-            "label": "DetectiveAgency.active",
-            "description": "",
-            "asked": true,
-            "start": {
-                "kind": 0,
-                "asBoolean": false,
-                "asNumber": 0.0,
-                "asString": ""
-            },
-            "answer": {
-                "kind": 0,
-                "asBoolean": true,
-                "asNumber": 0.0,
-                "asString": ""
-            },
-            "why": [
-                "DetectiveAgency.active"
-            ]
-        },
-        {
             "key": "Player/wit",
             "ownerId": "Player",
             "id": "wit",
