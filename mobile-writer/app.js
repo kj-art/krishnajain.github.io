@@ -1185,6 +1185,33 @@ window.addEventListener('pagehide', saveScenes);
 if ('serviceWorker' in navigator)
   navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// AN INSTALL BUTTON (his: "I can't get the app install prompt to consistently pop up on my chrome app"): shown until
+// it's opened from the home screen. Chrome's own prompt, kept for when it's tapped, where Chrome offers one; where it
+// doesn't, how to do it by hand.
+let installPrompt = null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+$('#install').hidden = installed();
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  $('#install').hidden = true;
+});
+$('#install').addEventListener('click', async () => {
+  if (installPrompt) {
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    return;
+  }
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  alert(apple
+    ? 'In Safari, tap the Share button (the square with an arrow), then Add to Home Screen.'
+    : 'In Chrome, tap the three dots at the top right, then Add to Home screen (or Install app). If it\'s already installed, open it from its icon.');
+});
+
 show('home');
 renderHome();
 if (!settings.token)
