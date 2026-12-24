@@ -168,6 +168,26 @@ function speakers() {
   return list;
 }
 
+// The story's note types, as the Note Types window has them - the editor's own two until Unity has said.
+function noteTypes() {
+  return story?.noteTypes?.length ? story.noteTypes : [
+    { id: 'note', name: 'Note', inScreenplay: true, fill: '#6b6333', line: '#d9c766' },
+    { id: 'internal', name: 'Internal', inScreenplay: false, fill: '#3d4d6b', line: '#7a9ad9' },
+  ];
+}
+
+// A note's type - the first, for one naming none or one since removed, as in the editor.
+function noteType(card) {
+  const types = noteTypes();
+  return types.find((t) => t.id === card.noteType) || types[0];
+}
+
+// A new note's type: the last one picked here; to start with, Internal - notes to self, never in the screenplay.
+function defaultNoteType() {
+  const types = noteTypes(), last = localStorage.getItem('mw.lastNoteType');
+  return (types.find((t) => t.id === last) || types.find((t) => t.id === 'internal') || types.find((t) => !t.inScreenplay) || types[0]).id;
+}
+
 function speaker(id) {
   return speakers().find((s) => s.id === id) || { id, name: 'Unknown speaker', color: '#9a9a9a' };
 }
@@ -335,6 +355,7 @@ async function newScene() {
 let scene = null;
 let chosen = null;          // { card: id } or { wire: index }
 let wiringFrom = null;      // { from: id ('' for Start), port }
+let pointingFrom = null;    // a note's id, while taps choose the cards it points at
 let options = new Set();    // the lines that are a choice's options
 let undoStack = [];
 
@@ -342,7 +363,7 @@ function openScene(id) {
   scene = scenes[id];
   scene.view ||= { x: 180, y: 40, s: 1 };
   chosen = null;
-  wiringFrom = null;
+  wiringFrom = pointingFrom = null;
   undoStack = [];
   show('editor');
   render();
@@ -413,7 +434,7 @@ function size(card) {
   switch (card.kind) {
     case 'line': return { w: z.width, h: options.has(card.id) ? z.optionHeight : z.lineHeight };
     case 'condition': case 'beat': return { w: z.width, h: z.placeholderHeight };
-    case 'note': return { w: z.width, h: z.noteHeight };
+    case 'note': return { w: card.width || z.width, h: card.height || z.noteHeight };
     case 'hub': return { w: z.hubSize, h: z.hubSize };
     default: return { w: z.frameWidth, h: z.frameHeight };
   }
@@ -482,7 +503,10 @@ function renderMap() {
   holder.appendChild(cardElement(frame('end')));
   renderWires();
   applyView();
-  $('#wiring').hidden = !wiringFrom;
+  const banner = $('#wiring');
+  banner.hidden = !wiringFrom && !pointingFrom;
+  banner.textContent = pointingFrom ? 'Tap the cards this note is about - tap one again to stop pointing at it. Tap empty space when done.'
+    : 'Tap a card or End to wire to. Tap empty space to stop.';
 }
 
 function cardElement(card) {
@@ -511,11 +535,25 @@ function cardElement(card) {
       head.textContent = who.name;
       head.style.color = who.color;
       el.style.borderColor = who.color;
+    } else if (card.kind === 'note') {
+      const type = noteType(card);
+      head.textContent = type.name;
+      head.style.background = type.fill;
+      el.style.background = type.fill;
+      el.style.borderColor = type.line;
+      if (!card.text)
+        body.textContent = 'Empty note';
+      const grip = document.createElement('div');
+      grip.className = 'resize';
+      el.appendChild(grip);
+      if (pointingFrom === card.id)
+        el.classList.add('pointing');
     } else {
-      head.textContent = { condition: 'Condition', beat: 'Beat', note: 'Note' }[card.kind];
-      if (card.kind !== 'note')
-        el.classList.add('todo');
+      head.textContent = { condition: 'Condition', beat: 'Beat' }[card.kind];
+      el.classList.add('todo');
     }
+    if (pointingFrom && item(pointingFrom)?.pointsAt?.includes(card.id))
+      el.classList.add('target');
     body.style.height = (h - 22 - (options.has(card.id) ? 24 : 0) - 4) + 'px';
     el.append(head, body);
     if (card.kind === 'line' && options.has(card.id)) {
@@ -552,6 +590,22 @@ function renderWires() {
   const svg = $('#wires');
   svg.textContent = '';
   const NS = 'http://www.w3.org/2000/svg';
+  // a note's dotted lines, to the cards it points at, in its type's color
+  for (const note of scene.cards.filter((c) => c.kind === 'note'))
+    for (const id of note.pointsAt || []) {
+      const target = item(id);
+      if (!target || id.startsWith('@'))
+        continue;
+      const a = size(note), b = size(target);
+      const line = document.createElementNS(NS, 'line');
+      line.setAttribute('x1', note.x + a.w / 2);
+      line.setAttribute('y1', note.y + a.h / 2);
+      line.setAttribute('x2', target.x + b.w / 2);
+      line.setAttribute('y2', target.y + b.h / 2);
+      line.classList.add('pointer');
+      line.style.stroke = noteType(note).line;
+      svg.appendChild(line);
+    }
   scene.wires.forEach((wire, index) => {
     const source = item(wire.from), target = wire.to ? item(wire.to) : frame('end');
     if (!source || !target)
@@ -641,11 +695,38 @@ function renderSheet() {
       beat: 'What happens, in words - written properly in Unity',
       note: 'Note',
     }[card.kind];
+    if (card.kind === 'note') {
+      const label = document.createElement('label');
+      label.textContent = 'Type';
+      const select = document.createElement('select');
+      for (const type of noteTypes()) {
+        const option = document.createElement('option');
+        option.value = type.id;
+        option.textContent = type.name + (type.inScreenplay ? ' - in the screenplay' : '');
+        select.appendChild(option);
+      }
+      select.value = noteType(card).id;
+      select.addEventListener('change', () => {
+        snapshot();
+        card.noteType = select.value;
+        localStorage.setItem('mw.lastNoteType', select.value);
+        changed();
+        renderMap();
+      });
+      label.appendChild(select);
+      sheet.appendChild(label);
+    }
     sheet.appendChild(textField(prompt, card, 'text', true));
     if (card.kind === 'line' && options.has(card.id))
       sheet.appendChild(textField('Choice text - what the player picks', card, 'choice', false));
   }
 
+  if (card.kind === 'note')
+    button(pointingFrom === card.id ? 'Done pointing' : 'Point at cards', () => {
+      pointingFrom = pointingFrom === card.id ? null : card.id;
+      wiringFrom = null;
+      render();
+    });
   if (card.kind === 'condition') {
     button('Wire true', () => startWiring(card.id, 0));
     button('Wire false', () => startWiring(card.id, 1));
@@ -656,6 +737,10 @@ function renderSheet() {
       snapshot();
       scene.cards = scene.cards.filter((c) => c !== card);
       scene.wires = scene.wires.filter((w) => w.from !== card.id && w.to !== card.id);
+      for (const note of scene.cards.filter((c) => c.pointsAt))
+        note.pointsAt = note.pointsAt.filter((id) => id !== card.id);
+      if (pointingFrom === card.id)
+        pointingFrom = null;
       chosen = null;
       changed();
       render();
@@ -707,7 +792,16 @@ function add(kind) {
     else if (!source && !scene.wires.some((w) => w.from === ''))
       from = { id: '', port: 0 };
   }
-  if (from) {
+  if (kind === 'note') {
+    card.noteType = defaultNoteType();
+    card.pointsAt = [];
+  }
+  if (kind === 'note' && source && !source.id.startsWith('@')) {
+    // a note about the chosen card: above it, pointing at it
+    card.pointsAt.push(source.id);
+    card.x = source.x;
+    card.y = source.y - z.noteHeight - z.grid;
+  } else if (from) {
     const behind = item(from.id);
     card.x = behind.x + size(behind).w + 2 * z.grid;
     card.y = behind.y + (from.port > 0 ? size(behind).h : 0);
@@ -722,11 +816,11 @@ function add(kind) {
     card.speaker = guessSpeaker(from);
   scene.cards.push(card);
   while (overlapping(card))
-    card.y += z.grid;
+    card.y += card.pointsAt?.length ? -z.grid : z.grid;    // a note above its card makes room upward
   if (from)
     scene.wires.push({ from: from.id, port: from.port, to: card.id });
   chosen = { card: card.id };
-  wiringFrom = null;
+  wiringFrom = pointingFrom = null;
   changed();
   render();
   bringIntoView(card);
@@ -823,7 +917,11 @@ function onDown(e) {
     kind: 'one', x0: e.clientX, y0: e.clientY, moved: false, view0: { ...scene.view },
     port: target.closest('.port'), cardEl, wire: target.closest('path.hit'),
   };
-  if (cardEl && !gesture.port) {
+  if (target.closest('.resize')) {
+    const note = item(cardEl.dataset.id), { w, h } = size(note);
+    gesture.resize = note;
+    gesture.at = { w, h };
+  } else if (cardEl && !gesture.port) {
     const card = item(cardEl.dataset.id);
     gesture.card = card;
     gesture.at = { x: card.x, y: card.y };
@@ -852,10 +950,15 @@ function onMove(e) {
   const dx = e.clientX - gesture.x0, dy = e.clientY - gesture.y0;
   if (!gesture.moved && Math.hypot(dx, dy) < 8)
     return;
-  if (!gesture.moved && gesture.card)
+  if (!gesture.moved && (gesture.card || gesture.resize))
     snapshot();
   gesture.moved = true;
-  if (gesture.card)
+  if (gesture.resize) {
+    const z = sizes();
+    gesture.resize.width = Math.max(z.noteMinWidth || 6 * z.grid, gesture.at.w + dx / scene.view.s);
+    gesture.resize.height = Math.max(z.noteMinHeight || 3 * z.grid, gesture.at.h + dy / scene.view.s);
+    renderMap();
+  } else if (gesture.card)
     moveCard(gesture.card, gesture.at.x + dx / scene.view.s, gesture.at.y + dy / scene.view.s, false);
   else {
     scene.view.x = gesture.view0.x + dx;
@@ -880,11 +983,17 @@ function onUp(e) {
   const g = gesture;
   gesture = null;
   if (g.moved) {
+    if (g.resize) {
+      const grid = sizes().grid;
+      g.resize.width = Math.round(g.resize.width / grid) * grid;
+      g.resize.height = Math.round(g.resize.height / grid) * grid;
+      renderMap();
+    }
     if (g.card) {
       const grid = sizes().grid;
       moveCard(g.card, Math.round(g.card.x / grid) * grid, Math.round(g.card.y / grid) * grid, true);
     }
-    changed(!g.card);
+    changed(!g.card && !g.resize);
     return;
   }
   tap(g);
@@ -918,6 +1027,20 @@ function moveCard(card, x, y, done) {
 }
 
 function tap(g) {
+  if (pointingFrom) {
+    const note = item(pointingFrom), id = g.cardEl?.dataset.id;
+    if (!id) {
+      pointingFrom = null;
+      render();
+    } else if (note && id !== note.id && !id.startsWith('@')) {
+      snapshot();
+      note.pointsAt = note.pointsAt || [];
+      note.pointsAt = note.pointsAt.includes(id) ? note.pointsAt.filter((p) => p !== id) : [...note.pointsAt, id];
+      changed();
+      renderMap();
+    }
+    return;
+  }
   if (wiringFrom) {
     if (g.cardEl)
       wireTo(g.cardEl.dataset.id);
@@ -960,7 +1083,12 @@ function onWheel(e) {
 function forUnity(s) {
   return {
     format: 1, id: s.id, name: s.name, description: s.description || '', sequence: s.sequence, saved: new Date().toISOString(),
-    cards: s.cards.map((c) => ({ id: c.id, kind: c.kind, x: c.x, y: c.y, speaker: c.speaker || '', text: c.text || '', choice: options.has(c.id) ? c.choice || '' : '' })),
+    cards: s.cards.map((c) => ({
+      id: c.id, kind: c.kind, x: c.x, y: c.y, speaker: c.speaker || '', text: c.text || '', choice: options.has(c.id) ? c.choice || '' : '',
+      noteType: c.kind === 'note' ? noteType(c).id : '',
+      pointsAt: c.kind === 'note' ? (c.pointsAt || []).filter((id) => s.cards.some((o) => o.id === id)) : [],
+      width: c.kind === 'note' ? c.width || 0 : 0, height: c.kind === 'note' ? c.height || 0 : 0,
+    })),
     wires: s.wires.map((w) => ({ from: w.from || '', port: w.port || 0, to: w.to || '' })),
     startMoved: !!s.startMoved, endMoved: !!s.endMoved, startX: s.startX || 0, startY: s.startY || 0, endX: s.endX || 0, endY: s.endY || 0,
     newSequence: part(made.sequences.find((m) => m.id === s.sequence)),

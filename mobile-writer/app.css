@@ -57,6 +57,7 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 #wires path { fill: none; stroke-width: 2.5; }
 #wires path.hit { stroke: transparent; stroke-width: 22; }
 #wires path.chosen { stroke-width: 5; }
+#wires line.pointer { stroke-width: 2; stroke-dasharray: 6 5; }
 
 .card { position: absolute; border-radius: 6px; background: #2f2f34; border: 2px solid var(--line); overflow: visible; user-select: none; -webkit-user-select: none; }
 .card .head { height: 22px; padding: 2px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px 3px 0 0; }
@@ -71,6 +72,9 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 .card.note { border-color: var(--note); background: #3a2d42; } .card.note .head { background: var(--note); }
 .card.todo .head::after { content: " - to do"; color: #ffb3ad; }
 .card.todo { border-color: var(--todo); }
+.card .resize { position: absolute; right: -8px; bottom: -8px; width: 28px; height: 28px; }
+.card .resize::after { content: ""; position: absolute; left: 6px; top: 6px; width: 10px; height: 10px; border-right: 2px solid #ccc; border-bottom: 2px solid #ccc; }
+.card.pointing { box-shadow: 0 0 0 3px #ffd27a; }
 .card.frame { background: #34343a; border-color: #66666e; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; }
 .empty-text { color: var(--dim); font-style: italic; }
 
