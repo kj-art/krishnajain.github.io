@@ -25,6 +25,9 @@ let settings = store.get('settings', { owner: '', repo: '', branch: 'main', toke
 let story = store.get('story', null);       // export/story.json, as last fetched
 let scenes = store.get('scenes', {});       // this phone's scenes, by id
 let states = store.get('states', {});       // a scene's id -> 'sent' (in inbox/) or 'in' (brought into Unity)
+// Quests and sequences made on this phone, until Unity has them: { quests: [{ id, name }], sequences: [{ id, name, quest }] }.
+// Each gets its id here, as cards do, so several scenes can go in a new sequence before Unity has seen any.
+let made = store.get('made', { quests: [], sequences: [] });
 
 const DEFAULT_SIZES = { width: 175, lineHeight: 150, optionHeight: 175, placeholderHeight: 75, noteHeight: 100, hubSize: 50, frameWidth: 100, frameHeight: 50, grid: 25 };
 const sizes = () => Object.assign({}, DEFAULT_SIZES, story && story.sizes);
@@ -108,6 +111,7 @@ async function refresh() {
     for (const file of imported || [])
       states[file.name.replace(/\.json$/, '')] = 'in';
     store.set('states', states);
+    tidyMade();
     homeStatus(`Up to date with Unity's save of ${when(story.exported)}.`);
   } catch (e) {
     homeStatus(e.message);
@@ -122,8 +126,31 @@ function when(iso) {
 
 // ---- The story, from Unity -------------------------------------------------------------------------
 
+// Unity's quests and sequences, with this phone's new ones among them.
+function quests() {
+  const list = (story?.quests || []).map((q) => ({ id: q.id, name: q.name, sequences: (q.sequences || []).map((s) => ({ ...s })) }));
+  for (const q of made.quests)
+    if (!list.some((x) => x.id === q.id))
+      list.push({ id: q.id, name: q.name, sequences: [], made: true });
+  for (const s of made.sequences) {
+    const quest = list.find((q) => q.id === s.quest);
+    if (quest && !quest.sequences.some((x) => x.id === s.id))
+      quest.sequences.push({ id: s.id, name: s.name, scenes: [], made: true });
+  }
+  return list;
+}
+
 function sequences() {
-  return (story?.quests || []).flatMap((quest) => (quest.sequences || []).map((sequence) => ({ quest, sequence })));
+  return quests().flatMap((quest) => quest.sequences.map((sequence) => ({ quest, sequence })));
+}
+
+// A new quest or sequence stays only while a scene not yet in Unity goes in it, and until Unity has it.
+function tidyMade() {
+  const inUnity = new Set((story?.quests || []).flatMap((q) => [q.id, ...(q.sequences || []).map((s) => s.id)]));
+  const used = new Set(Object.values(scenes).filter((s) => states[s.id] !== 'in').map((s) => s.sequence));
+  made.sequences = made.sequences.filter((s) => !inUnity.has(s.id) && used.has(s.id));
+  made.quests = made.quests.filter((q) => !inUnity.has(q.id) && made.sequences.some((s) => s.quest === q.id));
+  store.set('made', made);
 }
 
 function sequenceName(id) {
@@ -186,6 +213,7 @@ function renderHome() {
       if (confirm(`Delete "${scene.name}" from this phone?` + (s === 'sent' ? ' (What was sent stays in Unity\'s inbox.)' : ''))) {
         delete scenes[scene.id];
         saveScenes();
+        tidyMade();
         renderHome();
       }
     });
@@ -225,23 +253,44 @@ async function sceneDialog(scene) {
   $('#scene-dialog-title').textContent = scene ? 'Scene' : 'New scene';
   const select = form.elements.sequence;
   select.textContent = '';
-  for (const quest of story?.quests || []) {
+  const option = (parent, value, text) => {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = text;
+    parent.appendChild(o);
+  };
+  // Each quest's sequences, then a new one in it; at the end, a new quest.
+  for (const quest of quests()) {
     const group = document.createElement('optgroup');
-    group.label = quest.name;
-    for (const sequence of quest.sequences || []) {
-      const option = document.createElement('option');
-      option.value = sequence.id;
-      option.textContent = sequence.name;
-      group.appendChild(option);
-    }
+    group.label = quest.name + (quest.made ? ' (new)' : '');
+    for (const sequence of quest.sequences)
+      option(group, sequence.id, sequence.name + (sequence.made ? ' (new)' : ''));
+    option(group, 'new-sequence:' + quest.id, 'New sequence...');
     select.appendChild(group);
   }
+  if (story) {
+    const group = document.createElement('optgroup');
+    group.label = 'New quest';
+    option(group, 'new-quest', 'New quest...');
+    select.appendChild(group);
+  }
+  const questName = form.elements.questName, sequenceName = form.elements.sequenceName;
+  questName.value = sequenceName.value = '';
   form.elements.name.value = scene?.name || '';
   form.elements.description.value = scene?.description || '';
-  select.value = scene?.sequence || localStorage.getItem('mw.lastSequence') || select.options[0]?.value || '';
+  const last = localStorage.getItem('mw.lastSequence');
+  select.value = scene?.sequence || (sequences().some((s) => s.sequence.id === last) ? last : '') || select.options[0]?.value || '';
   const there = () => {
+    const newQuest = select.value === 'new-quest', newSequence = newQuest || select.value.startsWith('new-sequence:');
+    $('#new-quest-row').hidden = !newQuest;
+    $('#new-sequence-row').hidden = !newSequence;
+    questName.required = newQuest;
+    sequenceName.required = newSequence;
     const found = sequences().find((s) => s.sequence.id === select.value);
-    const names = (found?.sequence.scenes || []).map((s) => s.name);
+    // the scenes in it - Unity's, and this phone's not in Unity yet
+    const unity = found?.sequence.scenes || [];
+    const names = unity.map((s) => s.name).concat(Object.values(scenes)
+      .filter((s) => s.sequence === select.value && s !== scene && !unity.some((u) => u.id === s.id)).map((s) => s.name));
     const name = form.elements.name.value.trim().toLowerCase();
     $('#scenes-there').textContent = names.length === 0 ? 'No scenes in it yet.'
       : (names.some((n) => n.toLowerCase() === name) ? 'There\'s already a scene with that name in it. ' : '') + 'In it: ' + names.join(', ');
@@ -253,8 +302,19 @@ async function sceneDialog(scene) {
     $('#scenes-there').textContent = 'Refresh first to choose a sequence.';
   if ((await ask(dialog)) !== 'ok')
     return null;
-  localStorage.setItem('mw.lastSequence', select.value);
-  return { name: form.elements.name.value.trim(), sequence: select.value, description: form.elements.description.value };
+  let sequence = select.value;
+  if (sequence === 'new-quest' || sequence.startsWith('new-sequence:')) {
+    let quest = sequence.slice('new-sequence:'.length);
+    if (sequence === 'new-quest') {
+      quest = newId();
+      made.quests.push({ id: quest, name: questName.value.trim() });
+    }
+    sequence = newId();
+    made.sequences.push({ id: sequence, name: sequenceName.value.trim(), quest });
+    store.set('made', made);
+  }
+  localStorage.setItem('mw.lastSequence', sequence);
+  return { name: form.elements.name.value.trim(), sequence, description: form.elements.description.value };
 }
 
 async function newScene() {
@@ -903,7 +963,14 @@ function forUnity(s) {
     cards: s.cards.map((c) => ({ id: c.id, kind: c.kind, x: c.x, y: c.y, speaker: c.speaker || '', text: c.text || '', choice: options.has(c.id) ? c.choice || '' : '' })),
     wires: s.wires.map((w) => ({ from: w.from || '', port: w.port || 0, to: w.to || '' })),
     startMoved: !!s.startMoved, endMoved: !!s.endMoved, startX: s.startX || 0, startY: s.startY || 0, endX: s.endX || 0, endY: s.endY || 0,
+    newSequence: part(made.sequences.find((m) => m.id === s.sequence)),
+    newQuest: part(made.quests.find((q) => q.id === made.sequences.find((m) => m.id === s.sequence)?.quest)),
   };
+}
+
+// A quest or sequence made on this phone, for Unity to make if it hasn't yet - or empty.
+function part(p) {
+  return { id: p?.id || '', name: p?.name || '', quest: p?.quest || '' };
 }
 
 async function send() {
@@ -953,6 +1020,8 @@ $('#scene-title').addEventListener('click', async () => {
     return;
   Object.assign(scene, answer);
   changed();
+  saveScenes();
+  tidyMade();
   render();
 });
 for (const b of document.querySelectorAll('#add button'))

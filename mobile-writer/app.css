@@ -25,6 +25,7 @@ button.primary, button.big { background: var(--accent); border-color: var(--acce
 button.danger { background: #6b2a26; border-color: #8a3530; }
 input, select, textarea { width: 100%; background: #19191b; border: 1px solid #55555c; border-radius: 6px; padding: 8px; }
 textarea { resize: vertical; }
+label[hidden] { display: none; }
 label { display: block; margin: 10px 0; color: var(--dim); font-size: 14px; }
 label > input, label > select, label > textarea { margin-top: 4px; color: var(--text); font-size: 16px; }
 .hint { color: var(--dim); font-size: 14px; }
