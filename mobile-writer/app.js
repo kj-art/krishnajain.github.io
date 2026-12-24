@@ -1,0 +1,973 @@
+'use strict';
+
+// THE MOBILE WRITER (the game repo's Notes/Guides/MOBILE_WRITER.md): new scenes written on the phone - line cards,
+// speakers, branches, and placeholders for whatever's written properly in Unity - sent to the sync repo's inbox/,
+// where Unity finds them. What the phone starts from (who can speak, the sequences) is export/story.json, which
+// Unity keeps current itself. Everything here is kept on this phone (localStorage) until it's sent.
+
+const $ = (selector) => document.querySelector(selector);
+
+const store = {
+  get(key, fallback) {
+    try {
+      const value = localStorage.getItem('mw.' + key);
+      return value ? JSON.parse(value) : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key, value) {
+    localStorage.setItem('mw.' + key, JSON.stringify(value));
+  },
+};
+
+let settings = store.get('settings', { owner: '', repo: '', branch: 'main', token: '' });
+let story = store.get('story', null);       // export/story.json, as last fetched
+let scenes = store.get('scenes', {});       // this phone's scenes, by id
+let states = store.get('states', {});       // a scene's id -> 'sent' (in inbox/) or 'in' (brought into Unity)
+
+const DEFAULT_SIZES = { width: 175, lineHeight: 150, optionHeight: 175, placeholderHeight: 75, noteHeight: 100, hubSize: 50, frameWidth: 100, frameHeight: 50, grid: 25 };
+const sizes = () => Object.assign({}, DEFAULT_SIZES, story && story.sizes);
+
+// An id as Unity makes them: 32 hex digits.
+function newId() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function saveScenes() {
+  store.set('scenes', scenes);
+}
+
+let toastTimer = 0;
+function toast(text) {
+  let el = $('#toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 4000);
+}
+
+// ---- GitHub ---------------------------------------------------------------------------------------
+
+const branch = () => settings.branch || 'main';
+
+// The sync repo's contents API: a file or folder (null if there isn't one), or a write.
+async function gh(path, options = {}) {
+  if (!settings.token || !settings.owner || !settings.repo)
+    throw new Error('Set the repo and token in Settings first.');
+  const url = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/contents/${path}`;
+  const response = await fetch(options.method ? url : `${url}?ref=${encodeURIComponent(branch())}`, {
+    method: options.method || 'GET',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${settings.token}`,
+      Accept: options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  if (response.status === 404)
+    return null;
+  if (!response.ok) {
+    let message = String(response.status);
+    try {
+      message = (await response.json()).message || message;
+    } catch {}
+    throw new Error(`GitHub said: ${message}`);
+  }
+  return options.raw ? response.text() : response.json();
+}
+
+function base64(text) {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text))
+    binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+// The latest from Unity, and which of this phone's scenes it has brought in.
+async function refresh() {
+  homeStatus('Getting the latest from Unity...');
+  try {
+    const text = await gh('export/story.json', { raw: true });
+    if (text == null)
+      throw new Error("Unity hasn't exported yet - turn syncing on in its Mobile Writer window.");
+    story = JSON.parse(text);
+    store.set('story', story);
+    const [inbox, imported] = await Promise.all([gh('inbox'), gh('imported')]);
+    states = {};
+    for (const file of inbox || [])
+      states[file.name.replace(/\.json$/, '')] = 'sent';
+    for (const file of imported || [])
+      states[file.name.replace(/\.json$/, '')] = 'in';
+    store.set('states', states);
+    homeStatus(`Up to date with Unity's save of ${when(story.exported)}.`);
+  } catch (e) {
+    homeStatus(e.message);
+  }
+  renderHome();
+}
+
+function when(iso) {
+  const date = new Date(iso);
+  return isNaN(date) ? 'unknown' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// ---- The story, from Unity -------------------------------------------------------------------------
+
+function sequences() {
+  return (story?.quests || []).flatMap((quest) => (quest.sequences || []).map((sequence) => ({ quest, sequence })));
+}
+
+function sequenceName(id) {
+  const found = sequences().find((s) => s.sequence.id === id);
+  return found ? `${found.quest.name} / ${found.sequence.name}` : 'no sequence chosen';
+}
+
+function speakers() {
+  const list = [{ id: '', name: 'No speaker', color: '#9a9a9a' }];
+  for (const c of story?.characters || []) {
+    list.push({ id: c.id, name: c.name, color: c.color });
+    if (c.player)
+      list.push({ id: 'self', name: story.selfName || 'Self', color: story.selfColor || c.color });
+  }
+  return list;
+}
+
+function speaker(id) {
+  return speakers().find((s) => s.id === id) || { id, name: 'Unknown speaker', color: '#9a9a9a' };
+}
+
+// ---- Home ------------------------------------------------------------------------------------------
+
+function homeStatus(text) {
+  $('#home-status').textContent = text;
+}
+
+function show(view) {
+  $('#home').hidden = view !== 'home';
+  $('#editor').hidden = view !== 'editor';
+}
+
+function renderHome() {
+  const list = $('#scene-list');
+  list.textContent = '';
+  const all = Object.values(scenes).sort((a, b) => (b.saved || '').localeCompare(a.saved || ''));
+  if (all.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'hint';
+    li.textContent = 'No scenes on this phone yet.';
+    list.appendChild(li);
+  }
+  for (const scene of all) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = scene.name || '(no name)';
+    const small = document.createElement('small');
+    small.textContent = sequenceName(scene.sequence);
+    name.appendChild(small);
+    const state = document.createElement('span');
+    const s = states[scene.id];
+    state.className = 'state ' + (s || '');
+    state.textContent = s === 'in' ? 'In Unity' : s === 'sent' ? 'Sent' : 'Draft';
+    const remove = document.createElement('button');
+    remove.textContent = '×';
+    remove.title = 'Delete from this phone';
+    remove.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (confirm(`Delete "${scene.name}" from this phone?` + (s === 'sent' ? ' (What was sent stays in Unity\'s inbox.)' : ''))) {
+        delete scenes[scene.id];
+        saveScenes();
+        renderHome();
+      }
+    });
+    li.append(name, state, remove);
+    li.addEventListener('click', () => openScene(scene.id));
+    list.appendChild(li);
+  }
+}
+
+// ---- Dialogs ---------------------------------------------------------------------------------------
+
+function ask(dialog) {
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+    dialog.returnValue = '';
+    dialog.showModal();
+  });
+}
+
+async function openSettings() {
+  const dialog = $('#settings');
+  const form = dialog.querySelector('form');
+  for (const key of ['owner', 'repo', 'branch', 'token'])
+    form.elements[key].value = settings[key] || '';
+  if ((await ask(dialog)) !== 'save')
+    return;
+  for (const key of ['owner', 'repo', 'branch', 'token'])
+    settings[key] = form.elements[key].value.trim();
+  store.set('settings', settings);
+  refresh();
+}
+
+// A new scene's name and sequence, or an open one's.
+async function sceneDialog(scene) {
+  const dialog = $('#scene-dialog');
+  const form = dialog.querySelector('form');
+  $('#scene-dialog-title').textContent = scene ? 'Scene' : 'New scene';
+  const select = form.elements.sequence;
+  select.textContent = '';
+  for (const quest of story?.quests || []) {
+    const group = document.createElement('optgroup');
+    group.label = quest.name;
+    for (const sequence of quest.sequences || []) {
+      const option = document.createElement('option');
+      option.value = sequence.id;
+      option.textContent = sequence.name;
+      group.appendChild(option);
+    }
+    select.appendChild(group);
+  }
+  form.elements.name.value = scene?.name || '';
+  form.elements.description.value = scene?.description || '';
+  select.value = scene?.sequence || localStorage.getItem('mw.lastSequence') || select.options[0]?.value || '';
+  const there = () => {
+    const found = sequences().find((s) => s.sequence.id === select.value);
+    const names = (found?.sequence.scenes || []).map((s) => s.name);
+    const name = form.elements.name.value.trim().toLowerCase();
+    $('#scenes-there').textContent = names.length === 0 ? 'No scenes in it yet.'
+      : (names.some((n) => n.toLowerCase() === name) ? 'There\'s already a scene with that name in it. ' : '') + 'In it: ' + names.join(', ');
+  };
+  select.onchange = there;
+  form.elements.name.oninput = there;
+  there();
+  if (!story)
+    $('#scenes-there').textContent = 'Refresh first to choose a sequence.';
+  if ((await ask(dialog)) !== 'ok')
+    return null;
+  localStorage.setItem('mw.lastSequence', select.value);
+  return { name: form.elements.name.value.trim(), sequence: select.value, description: form.elements.description.value };
+}
+
+async function newScene() {
+  const answer = await sceneDialog(null);
+  if (!answer)
+    return;
+  const scene = {
+    format: 1, id: newId(), ...answer, saved: new Date().toISOString(), cards: [], wires: [],
+    startMoved: false, endMoved: false, startX: 0, startY: 0, endX: 0, endY: 0, view: { x: 180, y: 40, s: 1 },
+  };
+  scenes[scene.id] = scene;
+  saveScenes();
+  openScene(scene.id);
+}
+
+// ---- The open scene --------------------------------------------------------------------------------
+
+let scene = null;
+let chosen = null;          // { card: id } or { wire: index }
+let wiringFrom = null;      // { from: id ('' for Start), port }
+let options = new Set();    // the lines that are a choice's options
+let undoStack = [];
+
+function openScene(id) {
+  scene = scenes[id];
+  scene.view ||= { x: 180, y: 40, s: 1 };
+  chosen = null;
+  wiringFrom = null;
+  undoStack = [];
+  show('editor');
+  render();
+}
+
+function closeScene() {
+  scene = null;
+  show('home');
+  renderHome();
+}
+
+// A change to the scene - or, for a pan or zoom, only to where it's looked at from.
+let saveTimer = 0;
+function changed(viewOnly) {
+  if (!viewOnly)
+    scene.saved = new Date().toISOString();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveScenes, 300);
+}
+
+function snapshot() {
+  undoStack.push(JSON.stringify({ cards: scene.cards, wires: scene.wires, f: [scene.startMoved, scene.endMoved, scene.startX, scene.startY, scene.endX, scene.endY] }));
+  if (undoStack.length > 100)
+    undoStack.shift();
+}
+
+function undo() {
+  const last = undoStack.pop();
+  if (!last)
+    return toast('Nothing to undo.');
+  const was = JSON.parse(last);
+  scene.cards = was.cards;
+  scene.wires = was.wires;
+  [scene.startMoved, scene.endMoved, scene.startX, scene.startY, scene.endX, scene.endY] = was.f;
+  chosen = null;
+  changed();
+  render();
+}
+
+// ---- Cards: where they are, how big, their ports ---------------------------------------------------
+
+// The frame's Start and End as cards - where they were put, or where the dialogue editor would put them.
+function frame(which) {
+  const z = sizes();
+  const cards = scene.cards;
+  const top = cards.length ? Math.min(...cards.map((c) => c.y)) : 0;
+  let x, y;
+  if (which === 'start') {
+    x = scene.startMoved ? scene.startX : (cards.length ? Math.min(...cards.map((c) => c.x)) : 0) - z.frameWidth - 2 * z.grid;
+    y = scene.startMoved ? scene.startY : top;
+  } else {
+    x = scene.endMoved ? scene.endX : (cards.length ? Math.max(...cards.map((c) => c.x + size(c).w)) : 0) + 2 * z.grid;
+    y = scene.endMoved ? scene.endY : top;
+  }
+  return { id: '@' + which, kind: which, x, y };
+}
+
+function item(id) {
+  if (id === '@start' || id === '')
+    return frame('start');
+  if (id === '@end')
+    return frame('end');
+  return scene.cards.find((c) => c.id === id);
+}
+
+function size(card) {
+  const z = sizes();
+  switch (card.kind) {
+    case 'line': return { w: z.width, h: options.has(card.id) ? z.optionHeight : z.lineHeight };
+    case 'condition': case 'beat': return { w: z.width, h: z.placeholderHeight };
+    case 'note': return { w: z.width, h: z.noteHeight };
+    case 'hub': return { w: z.hubSize, h: z.hubSize };
+    default: return { w: z.frameWidth, h: z.frameHeight };
+  }
+}
+
+const portCount = (card) => card.kind === 'condition' ? 2 : card.kind === 'note' || card.kind === 'end' ? 0 : 1;
+const hasPin = (card) => card.kind !== 'note' && card.kind !== 'start';
+
+function portAt(card, port) {
+  const { w, h } = size(card);
+  return { x: card.x + w, y: card.y + (h * (port + 1)) / (portCount(card) + 1) };
+}
+
+function pinAt(card) {
+  return { x: card.x, y: card.y + size(card).h / 2 };
+}
+
+// A condition's ways out: true green, false red, as in the dialogue editor.
+function portColor(card, port) {
+  return card.kind === 'condition' ? (port === 0 ? 'var(--true)' : 'var(--false)') : null;
+}
+
+// The lines that are a choice's options - as the dialogue editor works it out: every line a hub's way out leads
+// to, or a way out with more than one wire, looking through conditions.
+function optionsIn() {
+  const kinds = Object.fromEntries(scene.cards.map((c) => [c.id, c.kind]));
+  const wires = scene.wires.filter((w) => w.from && w.to);
+  const offered = (to, looked) => {
+    if (!(to in kinds) || looked.has(to))
+      return [];
+    looked.add(to);
+    if (kinds[to] === 'line')
+      return [to];
+    return kinds[to] === 'condition' ? wires.filter((w) => w.from === to).flatMap((w) => offered(w.to, looked)) : [];
+  };
+  const ports = new Map();
+  for (const wire of wires) {
+    const key = wire.from + '|' + wire.port;
+    if (!ports.has(key))
+      ports.set(key, []);
+    ports.get(key).push(wire);
+  }
+  const found = new Set();
+  for (const port of ports.values())
+    if (kinds[port[0].from] === 'hub' || port.length > 1)
+      for (const wire of port)
+        offered(wire.to, new Set()).forEach((id) => found.add(id));
+  return found;
+}
+
+// ---- Drawing ---------------------------------------------------------------------------------------
+
+function render() {
+  $('#scene-title').textContent = scene.name || '(no name)';
+  renderMap();
+  renderSheet();
+}
+
+function renderMap() {
+  options = optionsIn();
+  const holder = $('#cards');
+  holder.textContent = '';
+  for (const card of scene.cards)
+    holder.appendChild(cardElement(card));
+  holder.appendChild(cardElement(frame('start')));
+  holder.appendChild(cardElement(frame('end')));
+  renderWires();
+  applyView();
+  $('#wiring').hidden = !wiringFrom;
+}
+
+function cardElement(card) {
+  const { w, h } = size(card);
+  const el = document.createElement('div');
+  el.className = `card ${card.kind}`;
+  el.dataset.id = card.id;
+  Object.assign(el.style, { left: card.x + 'px', top: card.y + 'px', width: w + 'px', height: h + 'px' });
+  if (chosen?.card === card.id)
+    el.classList.add('chosen');
+  if (card.kind === 'start' || card.kind === 'end') {
+    el.classList.add('frame');
+    el.textContent = card.kind === 'start' ? 'Start' : 'End';
+  } else if (card.kind !== 'hub') {
+    const head = document.createElement('div');
+    head.className = 'head';
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.textContent = card.text || '';
+    if (!card.text) {
+      body.textContent = card.kind === 'line' ? 'Empty line' : 'Say what should happen';
+      body.classList.add('empty-text');
+    }
+    if (card.kind === 'line') {
+      const who = speaker(card.speaker);
+      head.textContent = who.name;
+      head.style.color = who.color;
+      el.style.borderColor = who.color;
+    } else {
+      head.textContent = { condition: 'Condition', beat: 'Beat', note: 'Note' }[card.kind];
+      if (card.kind !== 'note')
+        el.classList.add('todo');
+    }
+    body.style.height = (h - 22 - (options.has(card.id) ? 24 : 0) - 4) + 'px';
+    el.append(head, body);
+    if (card.kind === 'line' && options.has(card.id)) {
+      const choice = document.createElement('div');
+      choice.className = 'choice';
+      choice.textContent = card.choice ? `[${card.choice}]` : '[choice text]';
+      el.appendChild(choice);
+    }
+  }
+  for (let port = 0; port < portCount(card); port++) {
+    const dot = document.createElement('div');
+    dot.className = 'port';
+    dot.dataset.port = port;
+    dot.style.left = w + 'px';
+    dot.style.top = (h * (port + 1)) / (portCount(card) + 1) + 'px';
+    const color = portColor(card, port);
+    if (color)
+      dot.style.setProperty('--c', color);
+    if (wiringFrom && (wiringFrom.from || '@start') === card.id && wiringFrom.port === port)
+      dot.classList.add('from');
+    el.appendChild(dot);
+  }
+  if (hasPin(card)) {
+    const pin = document.createElement('div');
+    pin.className = 'pin';
+    pin.style.left = '0px';
+    pin.style.top = h / 2 + 'px';
+    el.appendChild(pin);
+  }
+  return el;
+}
+
+function renderWires() {
+  const svg = $('#wires');
+  svg.textContent = '';
+  const NS = 'http://www.w3.org/2000/svg';
+  scene.wires.forEach((wire, index) => {
+    const source = item(wire.from), target = wire.to ? item(wire.to) : frame('end');
+    if (!source || !target)
+      return;
+    const a = portAt(source, wire.port), b = pinAt(target);
+    const bend = Math.max(40, Math.abs(b.x - a.x) / 2);
+    const d = `M${a.x},${a.y} C${a.x + bend},${a.y} ${b.x - bend},${b.y} ${b.x},${b.y}`;
+    const line = document.createElementNS(NS, 'path');
+    line.setAttribute('d', d);
+    line.style.stroke = portColor(source, wire.port) || 'var(--wire)';
+    if (chosen?.wire === index)
+      line.classList.add('chosen');
+    const hit = document.createElementNS(NS, 'path');
+    hit.setAttribute('d', d);
+    hit.classList.add('hit');
+    hit.dataset.wire = index;
+    svg.append(line, hit);
+  });
+}
+
+// ---- The sheet: what's chosen, to write in -------------------------------------------------------
+
+function renderSheet() {
+  const sheet = $('#sheet');
+  sheet.textContent = '';
+  const card = chosen?.card ? item(chosen.card) : null;
+  if (!card && chosen?.wire == null) {
+    sheet.hidden = true;
+    return;
+  }
+  sheet.hidden = false;
+  const buttons = document.createElement('div');
+  buttons.className = 'row';
+  const button = (label, action, className) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (className)
+      b.className = className;
+    b.addEventListener('click', action);
+    buttons.appendChild(b);
+  };
+
+  if (chosen.wire != null) {
+    button('Delete wire', () => {
+      snapshot();
+      scene.wires.splice(chosen.wire, 1);
+      chosen = null;
+      changed();
+      render();
+    }, 'danger');
+    sheet.appendChild(buttons);
+    return;
+  }
+
+  if (card.kind === 'line') {
+    const label = document.createElement('label');
+    label.textContent = 'Speaker';
+    const select = document.createElement('select');
+    for (const s of speakers()) {
+      const option = document.createElement('option');
+      option.value = s.id;
+      option.textContent = s.name;
+      option.style.color = s.color;
+      select.appendChild(option);
+    }
+    if (!speakers().some((s) => s.id === card.speaker)) {
+      const option = document.createElement('option');
+      option.value = card.speaker;
+      option.textContent = 'Unknown speaker';
+      select.appendChild(option);
+    }
+    select.value = card.speaker || '';
+    select.addEventListener('change', () => {
+      snapshot();
+      card.speaker = select.value;
+      changed();
+      renderMap();
+    });
+    label.appendChild(select);
+    sheet.appendChild(label);
+  }
+
+  if (card.kind !== 'hub' && card.kind !== 'start' && card.kind !== 'end') {
+    const prompt = {
+      line: 'Line',
+      condition: 'What it checks, in words - written properly in Unity',
+      beat: 'What happens, in words - written properly in Unity',
+      note: 'Note',
+    }[card.kind];
+    sheet.appendChild(textField(prompt, card, 'text', true));
+    if (card.kind === 'line' && options.has(card.id))
+      sheet.appendChild(textField('Choice text - what the player picks', card, 'choice', false));
+  }
+
+  if (card.kind === 'condition') {
+    button('Wire true', () => startWiring(card.id, 0));
+    button('Wire false', () => startWiring(card.id, 1));
+  } else if (portCount(card) > 0)
+    button('Wire from here', () => startWiring(card.id === '@start' ? '' : card.id, 0));
+  if (card.kind !== 'start' && card.kind !== 'end')
+    button('Delete', () => {
+      snapshot();
+      scene.cards = scene.cards.filter((c) => c !== card);
+      scene.wires = scene.wires.filter((w) => w.from !== card.id && w.to !== card.id);
+      chosen = null;
+      changed();
+      render();
+    }, 'danger');
+  if (buttons.childElementCount)
+    sheet.appendChild(buttons);
+  sheet.hidden = !sheet.childElementCount;
+}
+
+// A text box writing straight into the card - one undo step for each time it's gone into.
+function textField(prompt, card, key, multiline) {
+  const label = document.createElement('label');
+  label.textContent = prompt;
+  const field = document.createElement(multiline ? 'textarea' : 'input');
+  if (multiline)
+    field.rows = 4;
+  field.value = card[key] || '';
+  let typed = false;
+  field.addEventListener('focus', () => (typed = false));
+  field.addEventListener('input', () => {
+    if (!typed)
+      snapshot();
+    typed = true;
+    card[key] = field.value;
+    changed();
+    renderMap();
+  });
+  label.appendChild(field);
+  return label;
+}
+
+function focusText() {
+  $('#sheet textarea')?.focus();
+}
+
+// ---- Adding and wiring -----------------------------------------------------------------------------
+
+// A new card: after the chosen one, wired from its first free way out - or, with none chosen, after Start if
+// nothing leaves it yet - so a conversation is written by tapping + Line and typing. Otherwise mid-screen.
+function add(kind) {
+  snapshot();
+  const z = sizes();
+  const card = { id: newId(), kind, x: 0, y: 0, speaker: '', text: '', choice: '' };
+  let from = null;
+  const source = chosen?.card ? item(chosen.card) : null;
+  if (kind !== 'note') {
+    if (source && portCount(source) > 0)
+      from = { id: source.kind === 'start' ? '' : source.id, port: freePort(source) };
+    else if (!source && !scene.wires.some((w) => w.from === ''))
+      from = { id: '', port: 0 };
+  }
+  if (from) {
+    const behind = item(from.id);
+    card.x = behind.x + size(behind).w + 2 * z.grid;
+    card.y = behind.y + (from.port > 0 ? size(behind).h : 0);
+  } else {
+    const rect = $('#map').getBoundingClientRect();
+    card.x = (rect.width / 2 - scene.view.x) / scene.view.s - z.width / 2;
+    card.y = (rect.height / 3 - scene.view.y) / scene.view.s;
+  }
+  card.x = Math.round(card.x / z.grid) * z.grid;
+  card.y = Math.round(card.y / z.grid) * z.grid;
+  if (kind === 'line')
+    card.speaker = guessSpeaker(from);
+  scene.cards.push(card);
+  while (overlapping(card))
+    card.y += z.grid;
+  if (from)
+    scene.wires.push({ from: from.id, port: from.port, to: card.id });
+  chosen = { card: card.id };
+  wiringFrom = null;
+  changed();
+  render();
+  bringIntoView(card);
+  focusText();
+}
+
+function freePort(card) {
+  for (let port = 0; port < portCount(card); port++)
+    if (!scene.wires.some((w) => (w.from || '@start') === card.id && w.port === port))
+      return port;
+  return 0;
+}
+
+function overlapping(card) {
+  const a = size(card);
+  return scene.cards.some((other) => {
+    if (other === card)
+      return false;
+    const b = size(other);
+    return card.x < other.x + b.w && other.x < card.x + a.w && card.y < other.y + b.h && other.y < card.y + a.h;
+  });
+}
+
+// Conversations go back and forth: a new line's speaker is the one before the line it follows, if that's
+// someone else. Otherwise none - chosen from the list.
+function guessSpeaker(from) {
+  if (!from || !from.id)
+    return '';
+  const last = item(from.id);
+  if (last?.kind !== 'line')
+    return '';
+  const before = scene.wires.filter((w) => w.to === last.id).map((w) => item(w.from)).find((c) => c?.kind === 'line');
+  return before && before.speaker !== last.speaker ? before.speaker : '';
+}
+
+function startWiring(from, port) {
+  wiringFrom = { from, port };
+  renderMap();
+}
+
+function wireTo(id) {
+  const to = id === '@end' ? '' : id;
+  const target = item(id);
+  const { from, port } = wiringFrom;
+  wiringFrom = null;
+  if (!target || !hasPin(target) || (to && to === from)) {
+    renderMap();
+    return;
+  }
+  if (!scene.wires.some((w) => w.from === from && w.port === port && w.to === to)) {
+    snapshot();
+    scene.wires.push({ from, port, to });
+    changed();
+  }
+  render();
+}
+
+// ---- The map: panning, zooming, dragging, tapping ---------------------------------------------------
+
+function applyView() {
+  const { x, y, s } = scene.view;
+  $('#world').style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+}
+
+function bringIntoView(card) {
+  const rect = $('#map').getBoundingClientRect();
+  const { w, h } = size(card);
+  const v = scene.view;
+  const left = card.x * v.s + v.x, top = card.y * v.s + v.y;
+  if (left < 0 || left + w * v.s > rect.width)
+    v.x = rect.width / 2 - (card.x + w / 2) * v.s;
+  if (top < 0 || top + h * v.s > rect.height * 0.45)
+    v.y = rect.height * 0.15 - card.y * v.s;
+  applyView();
+}
+
+const pointers = new Map();
+let gesture = null;
+
+function onDown(e) {
+  const map = $('#map');
+  map.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    gesture = { kind: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view0: { ...scene.view } };
+    return;
+  }
+  if (pointers.size > 2)
+    return;
+  const target = e.target;
+  const cardEl = target.closest('.card');
+  gesture = {
+    kind: 'one', x0: e.clientX, y0: e.clientY, moved: false, view0: { ...scene.view },
+    port: target.closest('.port'), cardEl, wire: target.closest('path.hit'),
+  };
+  if (cardEl && !gesture.port) {
+    const card = item(cardEl.dataset.id);
+    gesture.card = card;
+    gesture.at = { x: card.x, y: card.y };
+  }
+}
+
+function onMove(e) {
+  if (!pointers.has(e.pointerId) || !gesture)
+    return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const rect = $('#map').getBoundingClientRect();
+  if (gesture.kind === 'pinch') {
+    if (pointers.size < 2)
+      return;
+    const [a, b] = [...pointers.values()];
+    const { view0, mid0, d0 } = gesture;
+    const s = Math.min(3, Math.max(0.2, (view0.s * Math.hypot(a.x - b.x, a.y - b.y)) / d0));
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const wx = (mid0.x - rect.left - view0.x) / view0.s, wy = (mid0.y - rect.top - view0.y) / view0.s;
+    scene.view = { s, x: mid.x - rect.left - wx * s, y: mid.y - rect.top - wy * s };
+    applyView();
+    return;
+  }
+  if (gesture.kind !== 'one')
+    return;
+  const dx = e.clientX - gesture.x0, dy = e.clientY - gesture.y0;
+  if (!gesture.moved && Math.hypot(dx, dy) < 8)
+    return;
+  if (!gesture.moved && gesture.card)
+    snapshot();
+  gesture.moved = true;
+  if (gesture.card)
+    moveCard(gesture.card, gesture.at.x + dx / scene.view.s, gesture.at.y + dy / scene.view.s, false);
+  else {
+    scene.view.x = gesture.view0.x + dx;
+    scene.view.y = gesture.view0.y + dy;
+    applyView();
+  }
+}
+
+function onUp(e) {
+  if (!pointers.delete(e.pointerId) || !gesture)
+    return;
+  if (gesture.kind === 'pinch') {
+    gesture = pointers.size ? { kind: 'done' } : null;
+    changed(true);
+    return;
+  }
+  if (gesture.kind === 'done') {
+    if (!pointers.size)
+      gesture = null;
+    return;
+  }
+  const g = gesture;
+  gesture = null;
+  if (g.moved) {
+    if (g.card) {
+      const grid = sizes().grid;
+      moveCard(g.card, Math.round(g.card.x / grid) * grid, Math.round(g.card.y / grid) * grid, true);
+    }
+    changed(!g.card);
+    return;
+  }
+  tap(g);
+}
+
+// A card where it's dragged; the frame's Start and End stay where they're put from then on.
+function moveCard(card, x, y, done) {
+  if (card.kind === 'start' || card.kind === 'end') {
+    scene[card.kind + 'Moved'] = true;
+    scene[card.kind + 'X'] = x;
+    scene[card.kind + 'Y'] = y;
+  } else {
+    card.x = x;
+    card.y = y;
+  }
+  if (done)
+    renderMap();
+  else {
+    // only what moved, while it moves - the Start and End follow cards they haven't been moved away from
+    const el = document.querySelector(`.card[data-id="${card.id}"]`);
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    for (const which of ['start', 'end'])
+      if (!scene[which + 'Moved']) {
+        const f = frame(which), fe = document.querySelector(`.card[data-id="@${which}"]`);
+        fe.style.left = f.x + 'px';
+        fe.style.top = f.y + 'px';
+      }
+    renderWires();
+  }
+}
+
+function tap(g) {
+  if (wiringFrom) {
+    if (g.cardEl)
+      wireTo(g.cardEl.dataset.id);
+    else {
+      wiringFrom = null;
+      renderMap();
+    }
+    return;
+  }
+  if (g.port) {
+    const id = g.cardEl.dataset.id;
+    chosen = { card: id };
+    startWiring(id === '@start' ? '' : id, Number(g.port.dataset.port));
+    renderSheet();
+    return;
+  }
+  if (g.wire)
+    chosen = { wire: Number(g.wire.dataset.wire) };
+  else if (g.cardEl)
+    chosen = { card: g.cardEl.dataset.id };
+  else
+    chosen = null;
+  render();
+}
+
+// A mouse wheel zooms, for trying it out on a computer.
+function onWheel(e) {
+  e.preventDefault();
+  const rect = $('#map').getBoundingClientRect();
+  const v = scene.view;
+  const s = Math.min(3, Math.max(0.2, v.s * Math.exp(-e.deltaY / 500)));
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  scene.view = { s, x: px - ((px - v.x) / v.s) * s, y: py - ((py - v.y) / v.s) * s };
+  applyView();
+}
+
+// ---- Sending ---------------------------------------------------------------------------------------
+
+// What Unity reads (MobileWriterData.cs, PhoneScene) - a choice text only on a line that's an option.
+function forUnity(s) {
+  return {
+    format: 1, id: s.id, name: s.name, description: s.description || '', sequence: s.sequence, saved: new Date().toISOString(),
+    cards: s.cards.map((c) => ({ id: c.id, kind: c.kind, x: c.x, y: c.y, speaker: c.speaker || '', text: c.text || '', choice: options.has(c.id) ? c.choice || '' : '' })),
+    wires: s.wires.map((w) => ({ from: w.from || '', port: w.port || 0, to: w.to || '' })),
+    startMoved: !!s.startMoved, endMoved: !!s.endMoved, startX: s.startX || 0, startY: s.startY || 0, endX: s.endX || 0, endY: s.endY || 0,
+  };
+}
+
+async function send() {
+  if (states[scene.id] === 'in')
+    return alert('Unity has already brought this scene in. Changing a scene that\'s in Unity comes later.');
+  if (!sequences().some((s) => s.sequence.id === scene.sequence)
+      && !confirm('Its sequence isn\'t in the story as this phone last saw it - Unity will ask where it goes. Send anyway?'))
+    return;
+  const button = $('#send');
+  button.disabled = true;
+  button.textContent = 'Sending...';
+  try {
+    if (await gh(`imported/${scene.id}.json`)) {
+      states[scene.id] = 'in';
+      store.set('states', states);
+      return alert('Unity has already brought this scene in. Changing a scene that\'s in Unity comes later.');
+    }
+    const path = `inbox/${scene.id}.json`;
+    const there = await gh(path);
+    const content = forUnity(scene);
+    await gh(path, {
+      method: 'PUT',
+      body: { message: `From the phone: ${scene.name}`, content: base64(JSON.stringify(content, null, 2)), branch: branch(), ...(there ? { sha: there.sha } : {}) },
+    });
+    states[scene.id] = 'sent';
+    store.set('states', states);
+    toast('Sent. Unity shows it in its Mobile Writer window within a couple of minutes.');
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Send';
+  }
+}
+
+// ---- Starting up -----------------------------------------------------------------------------------
+
+$('#refresh').addEventListener('click', refresh);
+$('#open-settings').addEventListener('click', openSettings);
+$('#new-scene').addEventListener('click', newScene);
+$('#back').addEventListener('click', closeScene);
+$('#undo').addEventListener('click', undo);
+$('#send').addEventListener('click', send);
+$('#scene-title').addEventListener('click', async () => {
+  const answer = await sceneDialog(scene);
+  if (!answer)
+    return;
+  Object.assign(scene, answer);
+  changed();
+  render();
+});
+for (const b of document.querySelectorAll('#add button'))
+  b.addEventListener('click', () => add(b.dataset.kind));
+const map = $('#map');
+map.addEventListener('pointerdown', onDown);
+map.addEventListener('pointermove', onMove);
+map.addEventListener('pointerup', onUp);
+map.addEventListener('pointercancel', onUp);
+map.addEventListener('wheel', onWheel, { passive: false });
+window.addEventListener('pagehide', saveScenes);
+
+show('home');
+renderHome();
+if (!settings.token)
+  homeStatus('Open Settings to connect to the sync repo.');
+else
+  refresh();
