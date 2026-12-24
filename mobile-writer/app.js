@@ -114,7 +114,9 @@ async function refresh() {
     tidyMade();
     homeStatus(`Up to date with Unity's save of ${when(story.exported)}.`);
   } catch (e) {
-    homeStatus(e.message);
+    homeStatus(navigator.onLine === false || e instanceof TypeError
+      ? `Offline - working from Unity's save of ${story ? when(story.exported) : 'nothing yet'}. Refresh when you're back online.`
+      : e.message);
   }
   renderHome();
 }
@@ -1142,7 +1144,9 @@ async function send() {
     store.set('states', states);
     toast('Sent. Unity shows it in its Mobile Writer window within a couple of minutes.');
   } catch (e) {
-    alert(e.message);
+    alert(navigator.onLine === false || e instanceof TypeError
+      ? 'You\'re offline. The scene is saved on the phone - send it when you\'re back online.'
+      : e.message);
   } finally {
     button.disabled = false;
     button.textContent = 'Send';
@@ -1176,6 +1180,10 @@ map.addEventListener('pointerup', onUp);
 map.addEventListener('pointercancel', onUp);
 map.addEventListener('wheel', onWheel, { passive: false });
 window.addEventListener('pagehide', saveScenes);
+
+// Installable: kept on the phone (sw.js), so it opens full screen from the home screen, with or without a signal.
+if ('serviceWorker' in navigator)
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 
 show('home');
 renderHome();
