@@ -75,6 +75,10 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 .card .resize { position: absolute; right: -8px; bottom: -8px; width: 28px; height: 28px; }
 .card .resize::after { content: ""; position: absolute; left: 6px; top: 6px; width: 10px; height: 10px; border-right: 2px solid #ccc; border-bottom: 2px solid #ccc; }
 .card.pointing { box-shadow: 0 0 0 3px #ffd27a; }
+.card.locked { border-color: #55555c; background: #2a2a2e; }
+.card.locked .head { background: #3a3a40; color: #c8c8c8; }
+.card.locked .head::after { content: " - in Unity"; color: #9a9a9a; font-weight: normal; }
+.card.locked .body { color: #bdbdbd; font-size: 12px; }
 .card.frame { background: #34343a; border-color: #66666e; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; }
 .empty-text { color: var(--dim); font-style: italic; }
 

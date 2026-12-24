@@ -27,7 +27,7 @@
   </header>
   <p id="home-status" class="status"></p>
   <ul id="scene-list"></ul>
-  <button id="new-scene" class="big">New scene</button>
+  <button id="new-scene" class="big">Open or start a scene</button>
 </section>
 
 <!-- A scene's map -->
@@ -76,10 +76,10 @@
     <label>Sequence <select name="sequence"></select></label>
     <label id="new-sequence-row" hidden>New sequence's name <input name="sequenceName"></label>
     <label>Scene <select name="scene"></select></label>
-    <label>Scene's name <input name="name" required></label>
+    <label id="scene-name-row">Scene's name <input name="name" required></label>
     <p id="scenes-there" class="hint"></p>
-    <label>Description <textarea name="description" rows="3"></textarea></label>
-    <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button></menu>
+    <label id="description-row">Description <textarea name="description" rows="3"></textarea></label>
+    <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="scene-dialog-ok">OK</button></menu>
   </form>
 </dialog>
 
