@@ -63,10 +63,12 @@
 <dialog id="scene-dialog">
   <form method="dialog">
     <h2 id="scene-dialog-title">New scene</h2>
-    <label>Name <input name="name" required></label>
-    <label>Sequence <select name="sequence"></select></label>
+    <label>Quest <select name="quest"></select></label>
     <label id="new-quest-row" hidden>New quest's name <input name="questName"></label>
+    <label>Sequence <select name="sequence"></select></label>
     <label id="new-sequence-row" hidden>New sequence's name <input name="sequenceName"></label>
+    <label>Scene <select name="scene"></select></label>
+    <label>Scene's name <input name="name" required></label>
     <p id="scenes-there" class="hint"></p>
     <label>Description <textarea name="description" rows="3"></textarea></label>
     <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button></menu>

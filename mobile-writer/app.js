@@ -266,75 +266,90 @@ async function openSettings() {
   refresh();
 }
 
-// A new scene's name and sequence, or an open one's.
+// A new scene's place and name, or an open one's: a quest, then that quest's sequences, then that sequence's scenes -
+// each with a new one at the end (his: "I'm looking through a specific quest first, then the sequence dropdown is
+// updated with that quest's sequences, etc"). The scenes there are listed but can't be picked, until a scene in
+// Unity can be changed from the phone.
 async function sceneDialog(scene) {
   const dialog = $('#scene-dialog');
   const form = dialog.querySelector('form');
+  const { quest: questList, sequence: sequenceList, scene: sceneList, questName, sequenceName, name } = form.elements;
   $('#scene-dialog-title').textContent = scene ? 'Scene' : 'New scene';
-  const select = form.elements.sequence;
-  select.textContent = '';
-  const option = (parent, value, text) => {
+  const option = (select, value, text, disabled) => {
     const o = document.createElement('option');
     o.value = value;
     o.textContent = text;
-    parent.appendChild(o);
+    o.disabled = !!disabled;
+    select.appendChild(o);
   };
-  // Each quest's sequences, then a new one in it; at the end, a new quest.
-  for (const quest of quests()) {
-    const group = document.createElement('optgroup');
-    group.label = quest.name + (quest.made ? ' (new)' : '');
-    for (const sequence of quest.sequences)
-      option(group, sequence.id, sequence.name + (sequence.made ? ' (new)' : ''));
-    option(group, 'new-sequence:' + quest.id, 'New sequence...');
-    select.appendChild(group);
-  }
-  if (story) {
-    const group = document.createElement('optgroup');
-    group.label = 'New quest';
-    option(group, 'new-quest', 'New quest...');
-    select.appendChild(group);
-  }
-  const questName = form.elements.questName, sequenceName = form.elements.sequenceName;
-  questName.value = sequenceName.value = '';
-  form.elements.name.value = scene?.name || '';
-  form.elements.description.value = scene?.description || '';
-  const last = localStorage.getItem('mw.lastSequence');
-  select.value = scene?.sequence || (sequences().some((s) => s.sequence.id === last) ? last : '') || select.options[0]?.value || '';
-  const there = () => {
-    const newQuest = select.value === 'new-quest', newSequence = newQuest || select.value.startsWith('new-sequence:');
+  const all = quests();
+
+  const fillSequences = (pick) => {
+    sequenceList.textContent = '';
+    const quest = all.find((q) => q.id === questList.value);
+    for (const sequence of quest?.sequences || [])
+      option(sequenceList, sequence.id, sequence.name + (sequence.made ? ' (new)' : ''));
+    option(sequenceList, 'new', 'New sequence');
+    sequenceList.value = quest?.sequences.some((s) => s.id === pick) ? pick : quest?.sequences[0]?.id || 'new';
+    fillScenes();
+  };
+  const fillScenes = () => {
+    sceneList.textContent = '';
+    const sequence = all.find((q) => q.id === questList.value)?.sequences.find((s) => s.id === sequenceList.value);
+    // the scenes in it - Unity's, and this phone's not in Unity yet
+    const unity = sequence?.scenes || [];
+    for (const s of unity)
+      option(sceneList, s.id, s.name, true);
+    for (const s of Object.values(scenes))
+      if (sequence && s.sequence === sequence.id && s !== scene && !unity.some((u) => u.id === s.id))
+        option(sceneList, s.id, s.name + ' (on this phone)', true);
+    option(sceneList, 'new', scene ? 'This scene' : 'New scene');
+    sceneList.value = 'new';
+    shown();
+  };
+  const shown = () => {
+    const newQuest = questList.value === 'new', newSequence = sequenceList.value === 'new';
     $('#new-quest-row').hidden = !newQuest;
     $('#new-sequence-row').hidden = !newSequence;
     questName.required = newQuest;
     sequenceName.required = newSequence;
-    const found = sequences().find((s) => s.sequence.id === select.value);
-    // the scenes in it - Unity's, and this phone's not in Unity yet
-    const unity = found?.sequence.scenes || [];
-    const names = unity.map((s) => s.name).concat(Object.values(scenes)
-      .filter((s) => s.sequence === select.value && s !== scene && !unity.some((u) => u.id === s.id)).map((s) => s.name));
-    const name = form.elements.name.value.trim().toLowerCase();
-    $('#scenes-there').textContent = names.length === 0 ? 'No scenes in it yet.'
-      : (names.some((n) => n.toLowerCase() === name) ? 'There\'s already a scene with that name in it. ' : '') + 'In it: ' + names.join(', ');
+    const taken = [...sceneList.options].some((o) => o.disabled && o.textContent.replace(/ \(on this phone\)$/, '').toLowerCase() === name.value.trim().toLowerCase());
+    $('#scenes-there').textContent = taken ? 'There\'s already a scene with that name in this sequence.' : '';
   };
-  select.onchange = there;
-  form.elements.name.oninput = there;
-  there();
+
+  questList.textContent = '';
+  for (const quest of all)
+    option(questList, quest.id, quest.name + (quest.made ? ' (new)' : ''));
+  option(questList, 'new', 'New quest');
+  questName.value = sequenceName.value = '';
+  name.value = scene?.name || '';
+  form.elements.description.value = scene?.description || '';
+  // start where this scene is, or where the last one went
+  const last = localStorage.getItem('mw.lastSequence');
+  const start = sequences().find((s) => s.sequence.id === scene?.sequence) || sequences().find((s) => s.sequence.id === last) || sequences()[0];
+  questList.value = start ? start.quest.id : 'new';
+  fillSequences(start?.sequence.id);
+  questList.onchange = () => fillSequences(null);
+  sequenceList.onchange = fillScenes;
+  sceneList.onchange = shown;
+  name.oninput = shown;
   if (!story)
-    $('#scenes-there').textContent = 'Refresh first to choose a sequence.';
+    $('#scenes-there').textContent = 'Refresh first, to see the quests and sequences in Unity.';
+
   if ((await ask(dialog)) !== 'ok')
     return null;
-  let sequence = select.value;
-  if (sequence === 'new-quest' || sequence.startsWith('new-sequence:')) {
-    let quest = sequence.slice('new-sequence:'.length);
-    if (sequence === 'new-quest') {
-      quest = newId();
-      made.quests.push({ id: quest, name: questName.value.trim() });
-    }
+  let quest = questList.value, sequence = sequenceList.value;
+  if (quest === 'new') {
+    quest = newId();
+    made.quests.push({ id: quest, name: questName.value.trim() });
+  }
+  if (sequence === 'new') {
     sequence = newId();
     made.sequences.push({ id: sequence, name: sequenceName.value.trim(), quest });
-    store.set('made', made);
   }
+  store.set('made', made);
   localStorage.setItem('mw.lastSequence', sequence);
-  return { name: form.elements.name.value.trim(), sequence, description: form.elements.description.value };
+  return { name: name.value.trim(), sequence, description: form.elements.description.value };
 }
 
 async function newScene() {
