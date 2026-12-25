@@ -1,7 +1,7 @@
 {
   "name": "Mobile Writer",
   "short_name": "Writer",
-  "description": "New scenes written on the phone, sent to Unity.",
+  "description": "Scenes written on the phone, merged into Unity.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -9,23 +9,7 @@
   "background_color": "#1e1e20",
   "theme_color": "#262629",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }
