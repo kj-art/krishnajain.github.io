@@ -66,7 +66,7 @@ const branch = () => settings.branch || 'main';
 async function gh(path, options = {}) {
   if (!settings.token || !settings.owner || !settings.repo)
     throw new Error('Set the repo and token in Settings first.');
-  const url = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/contents/${path}`;
+  const url = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;   // a scene id has a # in it
   const response = await fetch(options.method ? url : `${url}?ref=${encodeURIComponent(branch())}`, {
     method: options.method || 'GET',
     cache: 'no-store',

@@ -3,7 +3,7 @@
 // THE APP KEPT ON THE PHONE, so it opens with no signal: its own files, fetched fresh whenever there's a connection
 // (so a change to the site arrives at once) and kept for when there isn't. GitHub isn't kept - the story and the
 // scenes are the app's own business, in its storage.
-const CACHE = 'mobile-writer-v5';
+const CACHE = 'mobile-writer-v6';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
