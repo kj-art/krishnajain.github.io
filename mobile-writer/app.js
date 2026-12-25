@@ -703,6 +703,7 @@ function renderWires() {
       line.setAttribute('y2', target.y + b.h / 2);
       line.classList.add('pointer');
       line.style.stroke = noteType(note).line;
+      line.style.strokeDasharray = Lines.dashes(Lines.POINTER_DASH);    // Unity's own (shared/lines.js)
       svg.appendChild(line);
     }
   scene.wires.forEach((wire, index) => {
@@ -710,8 +711,7 @@ function renderWires() {
     if (!source || !target)
       return;
     const a = portAt(source, wire.port), b = pinAt(target);
-    const bend = Math.max(40, Math.abs(b.x - a.x) / 2);
-    const d = `M${a.x},${a.y} C${a.x + bend},${a.y} ${b.x - bend},${b.y} ${b.x},${b.y}`;
+    const d = Lines.wirePath(a, b);    // bent as Unity bends them (shared/lines.js)
     const line = document.createElementNS(NS, 'path');
     line.setAttribute('d', d);
     line.style.stroke = portColor(source, wire.port) || 'var(--wire)';
