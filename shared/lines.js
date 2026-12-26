@@ -13,13 +13,8 @@ const Lines = {
   // HOW A WIRE BENDS (close cards' wires were S-curves cramped up on themselves). Its ends level: a straight line.
   // Going forward: an S whose bends reach half the gap between its ends, no further - a short wire is a gentle S, and
   // the nearer level, the straighter. Only a wire going back, with no room ahead, swings out in a loop. leaving is
-  // which way it leaves its start: 1 rightward, -1 leftward (a mind map's branches on its left), or a direction such
-  // as Lines.DOWN (a branch SimpleMind lays out vertically) - the same rules whichever way, "level" meaning in line
-  // that way.
-  RIGHT: { x: 1, y: 0 },
-  LEFT: { x: -1, y: 0 },
-  DOWN: { x: 0, y: 1 },
-  UP: { x: 0, y: -1 },
+  // which way it leaves its start: 1 rightward, -1 leftward (a mind map's wire to a child on its left), or a direction
+  // { x, y } - the same rules whichever way, "level" meaning in line that way.
 
   bends(from, to, leaving = 1) {
     let f = typeof leaving === 'number' ? { x: leaving < 0 ? -1 : 1, y: 0 } : leaving;
@@ -35,19 +30,6 @@ const Lines = {
     }
     const bend = Math.max(30, -across * 0.4);
     return [along(from, bend), along(to, -bend)];
-  },
-
-  // A WIRE BETWEEN TWO CARDS' FACING SIDES, each a box { x, y, w, h }: across, from the side of `from` facing `to` to
-  // the side of `to` facing back; up and down, from the bottom of one to the top of the other, or top to bottom when
-  // `to` is above. Each at its side's middle. { a, b, leaving }, for wirePath. Unity's MapView.Lines.Sides.
-  sides(from, to, upAndDown) {
-    const fx = from.x + from.w / 2, fy = from.y + from.h / 2, tx = to.x + to.w / 2, ty = to.y + to.h / 2;
-    if (upAndDown) {
-      const down = ty >= fy;
-      return { a: { x: fx, y: down ? from.y + from.h : from.y }, b: { x: tx, y: down ? to.y : to.y + to.h }, leaving: down ? Lines.DOWN : Lines.UP };
-    }
-    const right = tx >= fx;
-    return { a: { x: right ? from.x + from.w : from.x, y: fy }, b: { x: right ? to.x : to.x + to.w, y: ty }, leaving: right ? Lines.RIGHT : Lines.LEFT };
   },
 
   // AN OMNI WIRE - SimpleMind's, measured from his map - between two boxes: a wire's S from one's middle to the
@@ -77,8 +59,8 @@ const Lines = {
   },
 
   // A STRAIGHT LINE, as a note points at a card: from one card's middle to another's, drawn under the cards so only
-  // what's between them shows - as an SVG path. A mind map's cross-links use it, and a radial topic's wires to its
-  // children. Unity's MapView.Lines.Straight.
+  // what's between them shows - as an SVG path. A mind map's cross-links use it, and an omni wire to a child straight
+  // below. Unity's MapView.Lines.Straight.
   straightPath(from, to) {
     return `M${from.x},${from.y} L${to.x},${to.y}`;
   },

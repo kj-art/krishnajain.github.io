@@ -304,27 +304,12 @@ function mark(kind, symbol) {
   return el;
 }
 
-// The fold mark sits on the side its children are - below or above, in a vertical branch.
+// The fold mark sits on the side most of its children are - up and down or across (Unity's FoldMark).
 function foldSide(t) {
-  const run = way(t);
   const mean = t.children.reduce((sum, c) => ({ x: sum.x + c.at.x, y: sum.y + c.at.y }), { x: 0, y: 0 });
-  if (run === 'down' || (run === 'omni' && Math.abs(mean.y) > Math.abs(mean.x)))    // its own way: the side most of them are
-    return t.children.reduce((sum, c) => sum + c.at.y, 0) / t.children.length < 0 ? 'up' : 'down';
-  return t.children.reduce((sum, c) => sum + c.at.x, 0) / t.children.length < 0 ? 'left' : 'right';
-}
-
-// WHICH WAY A BRANCH RUNS (Unity's Way): Down, Across or Omni on a topic is for it and everything under it - the
-// nearest above decides. Omni: each wire out of whichever side faces the other card (Lines.omniPath).
-// Radial is for a topic's own wires alone, and decides nothing here.
-function way(t) {
-  for (let at = t; at; at = at.parent)
-    if (at.layout === 'vertical')
-      return 'down';
-    else if (at.layout === 'across')
-      return 'across';
-    else if (at.layout === 'omni')
-      return 'omni';
-  return 'across';
+  if (Math.abs(mean.y) > Math.abs(mean.x))
+    return mean.y < 0 ? 'up' : 'down';
+  return mean.x < 0 ? 'left' : 'right';
 }
 
 function render() {
@@ -356,10 +341,9 @@ function render() {
   fitLimits();
 }
 
-// The branch lines and the cross-links (Unity's Draw): a wire from the parent's side facing the child to the child's
-// side facing back - leaving leftward for a branch on the left; in a branch run down, from the parent's bottom to the
-// child's top; in an omni one, out of whichever side faces the other card; from a radial topic, straight from its middle to each child's. A cross-link straight from edge to
-// edge, dashed unless it's solid, with an arrow and its label.
+// The branch lines and the cross-links (Unity's Draw): every wire omni, a curve from the parent's middle to the
+// child's, under both cards, as SimpleMind draws them - the only way since Down, Across and Radial went. A cross-link
+// straight from edge to edge, dashed unless it's solid, with an arrow and its label.
 function renderLines() {
   const NS = 'http://www.w3.org/2000/svg';
   const wires = $('#wires'), links = $('#links');
@@ -371,17 +355,8 @@ function renderLines() {
     const from = t.parent && boxes.get(t.parent);
     if (!from)
       continue;
-    let d;
-    if (t.parent.layout === 'radial')
-      d = Lines.straightPath(center(from), center(to));
-    else if (way(t.parent) === 'omni')
-      d = Lines.omniPath(from, to);
-    else {
-      const { a, b, leaving } = Lines.sides(from, to, way(t.parent) === 'down');
-      d = Lines.wirePath(a, b, leaving);
-    }
     const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', d);
+    path.setAttribute('d', Lines.omniPath(from, to));
     path.style.stroke = Paint.of(t).wire;
     if (MapData.isShelved(t))
       path.classList.add('shelved');    // to a shelved topic, faded as it is

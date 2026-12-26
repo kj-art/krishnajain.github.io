@@ -23,7 +23,7 @@ const MapData = {
   topic(fields) {
     return Object.assign({
       id: null, text: '', note: '', check: null, shelved: false, icon: null, color: null, size: 1, style: 0, width: null,
-      align: 'left', valign: 'bottom', layout: null, url: null, at: { x: 0, y: 0 },
+      align: 'left', valign: 'bottom', url: null, at: { x: 0, y: 0 },
       parent: null, children: [], pictures: [], links: [],
     }, fields);
   },
@@ -318,8 +318,6 @@ const MapText = {
       meta.push('icon=' + t.icon);
     if (t.shelved)
       meta.push('shelved');
-    if (t.layout)
-      meta.push('layout=' + t.layout);
     out.push(pad + first + '  <!-- ' + meta.join(' ') + ' -->\n');
 
     for (const line of lines.slice(1))
@@ -486,7 +484,7 @@ const MapText = {
   // A bullet's line - struck, under a shelved topic.
   readBullet(line, struck) {
     let { readable, meta } = MapText.split(line);
-    const t = MapData.topic({ id: MapText.get(meta, 'id'), color: Choices.current(MapText.get(meta, 'color')), layout: MapText.get(meta, 'layout') });
+    const t = MapData.topic({ id: MapText.get(meta, 'id'), color: Choices.current(MapText.get(meta, 'color')) });
     t.shelved = 'shelved' in meta;
     struck = struck || t.shelved;
     if ('at' in meta)
@@ -777,7 +775,7 @@ class Merge {
   static copy(t) {
     return MapData.topic({
       id: t.id, text: t.text, note: t.note, check: t.check, shelved: t.shelved, icon: t.icon, color: t.color, size: t.size, style: t.style, width: t.width,
-      align: t.align, valign: t.valign, layout: t.layout, url: t.url, at: { x: t.at.x, y: t.at.y },
+      align: t.align, valign: t.valign, url: t.url, at: { x: t.at.x, y: t.at.y },
       pictures: t.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })),
       links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, solid: l.solid })),
     });
@@ -800,7 +798,6 @@ Merge.PARTS = [
   { name: 'style', get: (t) => String(t.style), copy: (to, from) => { to.style = from.style; } },
   { name: 'width', get: (t) => t.width == null ? '' : CSharp.places(t.width, 1), copy: (to, from) => { to.width = from.width; } },
   { name: 'align', get: (t) => t.align + ' ' + t.valign, copy: (to, from) => { to.align = from.align; to.valign = from.valign; } },
-  { name: 'layout', get: (t) => t.layout ?? '', copy: (to, from) => { to.layout = from.layout; } },
   { name: 'link', get: (t) => t.url ?? '', copy: (to, from) => { to.url = from.url; } },
   { name: 'images', get: (t) => t.pictures.map((p) => (p.file ?? '') + ' ' + p.scale + ' ' + p.beside).join('|'),
     copy: (to, from) => { to.pictures = from.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })); } },
