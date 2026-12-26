@@ -10,7 +10,6 @@
 const { $, toast, ask, when } = App;
 const store = App.store('mw');
 
-let settings = store.get('settings', { owner: '', repo: '', branch: 'main', token: '' });
 let story = store.get('story', null);       // export/story.json, as last fetched
 let scenes = store.get('scenes', {});       // this phone's scenes, by id
 let states = store.get('states', {});       // a scene's id -> 'sent' (in inbox/) or 'in' (brought into Unity)
@@ -34,41 +33,8 @@ function saveScenes() {
 
 // ---- GitHub ---------------------------------------------------------------------------------------
 
-const branch = () => settings.branch || 'main';
-
-// The sync repo's contents API: a file or folder (null if there isn't one), or a write.
-async function gh(path, options = {}) {
-  if (!settings.token || !settings.owner || !settings.repo)
-    throw new Error('Set the repo and token in Settings first.');
-  const url = `https://api.github.com/repos/${encodeURIComponent(settings.owner)}/${encodeURIComponent(settings.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;   // a scene id has a # in it
-  const response = await fetch(options.method ? url : `${url}?ref=${encodeURIComponent(branch())}`, {
-    method: options.method || 'GET',
-    cache: 'no-store',
-    headers: {
-      Authorization: `Bearer ${settings.token}`,
-      Accept: options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
-  if (response.status === 404)
-    return null;
-  if (!response.ok) {
-    let message = String(response.status);
-    try {
-      message = (await response.json()).message || message;
-    } catch {}
-    throw new Error(`GitHub said: ${message}`);
-  }
-  return options.raw ? response.text() : response.json();
-}
-
-function base64(text) {
-  let binary = '';
-  for (const byte of new TextEncoder().encode(text))
-    binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
+// The sync repo's contents API, and the settings that reach it: shared/github.js.
+const gh = GitHub.call, base64 = GitHub.base64, branch = GitHub.branch;
 
 // The latest from Unity, and which of this phone's scenes it has brought in.
 async function refresh() {
@@ -218,16 +184,8 @@ function renderHome() {
 // ---- Dialogs ---------------------------------------------------------------------------------------
 
 async function openSettings() {
-  const dialog = $('#settings');
-  const form = dialog.querySelector('form');
-  for (const key of ['owner', 'repo', 'branch', 'token'])
-    form.elements[key].value = settings[key] || '';
-  if ((await ask(dialog)) !== 'save')
-    return;
-  for (const key of ['owner', 'repo', 'branch', 'token'])
-    settings[key] = form.elements[key].value.trim();
-  store.set('settings', settings);
-  refresh();
+  if (await GitHub.openSettings())
+    refresh();
 }
 
 // A new scene's place and name, or an open one's: a quest, then that quest's sequences, then that sequence's scenes -
@@ -1260,7 +1218,7 @@ App.installable($('#install'));
 
 show('home');
 renderHome();
-if (!settings.token)
+if (!GitHub.settings.token)
   homeStatus('Open Settings to connect to the sync repo.');
 else
   refresh();

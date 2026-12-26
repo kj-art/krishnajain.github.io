@@ -5,7 +5,7 @@
 // scenes are the app's own business, in its storage.
 const CACHE = 'mobile-writer-v9';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  '../shared/app.js', '../shared/lines.js'];    // what it shares with the site's other apps
+  '../shared/app.js', '../shared/github.js', '../shared/lines.js'];    // what it shares with the site's other apps
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
