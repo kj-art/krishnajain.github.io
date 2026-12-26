@@ -4,5 +4,5 @@
 // shared/offline.js, every app's.
 const CACHE = 'mobile-writer-v9';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
-  '../shared/app.js', '../shared/github.js', '../shared/view.js', '../shared/lines.js'];    // what it shares with the site's other apps
+  '../shared/app.css', '../shared/app.js', '../shared/github.js', '../shared/view.js', '../shared/lines.js'];    // what it shares with the site's other apps
 importScripts('../shared/offline.js');
