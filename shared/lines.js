@@ -37,6 +37,39 @@ const Lines = {
     return [along(from, bend), along(to, -bend)];
   },
 
+  // A WIRE BETWEEN TWO CARDS' FACING SIDES, each a box { x, y, w, h }: across, from the side of `from` facing `to` to
+  // the side of `to` facing back; up and down, from the bottom of one to the top of the other, or top to bottom when
+  // `to` is above. Each at its side's middle. { a, b, leaving }, for wirePath. Unity's MapView.Lines.Sides.
+  sides(from, to, upAndDown) {
+    const fx = from.x + from.w / 2, fy = from.y + from.h / 2, tx = to.x + to.w / 2, ty = to.y + to.h / 2;
+    if (upAndDown) {
+      const down = ty >= fy;
+      return { a: { x: fx, y: down ? from.y + from.h : from.y }, b: { x: tx, y: down ? to.y : to.y + to.h }, leaving: down ? Lines.DOWN : Lines.UP };
+    }
+    const right = tx >= fx;
+    return { a: { x: right ? from.x + from.w : from.x, y: fy }, b: { x: right ? to.x : to.x + to.w, y: ty }, leaving: right ? Lines.RIGHT : Lines.LEFT };
+  },
+
+  // AN OMNI WIRE - SimpleMind's, measured from his map - between two boxes: a wire's S from one's middle to the
+  // other's, leaving toward the side the other is on, drawn under them - so it comes out of a box wherever, at whatever
+  // angle, the curve crosses its edge. A box straight below another gets a straight line down. As an SVG path. Unity's
+  // MapView.Lines.Omni.
+  omniPath(from, to) {
+    const a = { x: from.x + from.w / 2, y: from.y + from.h / 2 }, b = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+    return Math.abs(b.x - a.x) < 0.5 ? Lines.straightPath(a, b) : Lines.wirePath(a, b, b.x > a.x ? 1 : -1);
+  },
+
+  // Where the line from a box's middle toward a point crosses its edge - the point itself, if it's inside. Unity's
+  // MapView.Lines.Edge.
+  edge(b, toward) {
+    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    const dx = toward.x - c.x, dy = toward.y - c.y;
+    if (dx === 0 && dy === 0)
+      return c;
+    const t = Math.min(Math.abs(b.w / 2 / (dx || 1e-5)), Math.abs(b.h / 2 / (dy || 1e-5)));
+    return { x: c.x + dx * Math.min(1, t), y: c.y + dy * Math.min(1, t) };
+  },
+
   // A wire as an SVG path.
   wirePath(from, to, leaving = 1) {
     const [a, b] = Lines.bends(from, to, leaving);

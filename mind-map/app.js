@@ -306,20 +306,25 @@ function mark(kind, symbol) {
 
 // The fold mark sits on the side its children are - below or above, in a vertical branch.
 function foldSide(t) {
-  if (vertical(t))
+  const run = way(t);
+  const mean = t.children.reduce((sum, c) => ({ x: sum.x + c.at.x, y: sum.y + c.at.y }), { x: 0, y: 0 });
+  if (run === 'down' || (run === 'omni' && Math.abs(mean.y) > Math.abs(mean.x)))    // its own way: the side most of them are
     return t.children.reduce((sum, c) => sum + c.at.y, 0) / t.children.length < 0 ? 'up' : 'down';
   return t.children.reduce((sum, c) => sum + c.at.x, 0) / t.children.length < 0 ? 'left' : 'right';
 }
 
-// A VERTICAL BRANCH: Down or Across on a topic is for it and everything under it - the nearest above decides.
+// WHICH WAY A BRANCH RUNS (Unity's Way): Down, Across or Omni on a topic is for it and everything under it - the
+// nearest above decides. Omni: each wire out of whichever side faces the other card (Lines.omniPath).
 // Radial is for a topic's own wires alone, and decides nothing here.
-function vertical(t) {
+function way(t) {
   for (let at = t; at; at = at.parent)
     if (at.layout === 'vertical')
-      return true;
+      return 'down';
     else if (at.layout === 'across')
-      return false;
-  return false;
+      return 'across';
+    else if (at.layout === 'omni')
+      return 'omni';
+  return 'across';
 }
 
 function render() {
@@ -352,8 +357,8 @@ function render() {
 }
 
 // The branch lines and the cross-links (Unity's Draw): a wire from the parent's side facing the child to the child's
-// side facing back - leaving leftward for a branch on the left; in a vertical branch, from the parent's bottom to the
-// child's top; from a radial topic, straight from its middle to each child's. A cross-link straight from edge to
+// side facing back - leaving leftward for a branch on the left; in a branch run down, from the parent's bottom to the
+// child's top; in an omni one, out of whichever side faces the other card; from a radial topic, straight from its middle to each child's. A cross-link straight from edge to
 // edge, dashed unless it's solid, with an arrow and its label.
 function renderLines() {
   const NS = 'http://www.w3.org/2000/svg';
@@ -369,12 +374,11 @@ function renderLines() {
     let d;
     if (t.parent.layout === 'radial')
       d = Lines.straightPath(center(from), center(to));
-    else if (vertical(t.parent)) {
-      const down = center(to).y >= center(from).y;
-      d = Lines.wirePath({ x: center(from).x, y: down ? from.y + from.h : from.y }, { x: center(to).x, y: down ? to.y : to.y + to.h }, down ? Lines.DOWN : Lines.UP);
-    } else {
-      const right = center(to).x >= center(from).x;
-      d = Lines.wirePath({ x: right ? from.x + from.w : from.x, y: center(from).y }, { x: right ? to.x : to.x + to.w, y: center(to).y }, right ? 1 : -1);
+    else if (way(t.parent) === 'omni')
+      d = Lines.omniPath(from, to);
+    else {
+      const { a, b, leaving } = Lines.sides(from, to, way(t.parent) === 'down');
+      d = Lines.wirePath(a, b, leaving);
     }
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', d);
@@ -390,7 +394,7 @@ function renderLines() {
       const toBox = target && boxes.get(target);
       if (!toBox)
         continue;
-      const start = edge(fromBox, center(toBox)), end = edge(toBox, center(fromBox));
+      const start = Lines.edge(fromBox, center(toBox)), end = Lines.edge(toBox, center(fromBox));
       const path = document.createElementNS(NS, 'path');
       path.setAttribute('d', Lines.straightPath(start, end));
       path.setAttribute('marker-end', 'url(#arrow)');
@@ -405,16 +409,6 @@ function renderLines() {
         links.appendChild(label);
       }
     }
-}
-
-// Where the line from a spot toward the box's middle meets its edge.
-function edge(b, from) {
-  const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-  const dx = from.x - c.x, dy = from.y - c.y;
-  if (dx === 0 && dy === 0)
-    return c;
-  const t = Math.min(Math.abs(b.w / 2 / (dx || 1e-5)), Math.abs(b.h / 2 / (dy || 1e-5)));
-  return { x: c.x + dx * Math.min(1, t), y: c.y + dy * Math.min(1, t) };
 }
 
 // ---- The view -----------------------------------------------------------------------------------
