@@ -723,6 +723,18 @@ function moveUnder(t, parent) {
   parent.children.push(t);
 }
 
+// DETACH (Unity's Detach): a branch off its parent, floating where it is, joined to nothing - keeping the color it
+// had, one it took from its branch becoming its own. Moved to a parent again by Move to.
+function detach(t) {
+  for (let up = t.parent; up && !t.color; up = up.parent)
+    t.color = up.color;
+  t.at = MapData.spot(t);
+  t.parent.children.splice(t.parent.children.indexOf(t), 1);
+  t.parent = null;
+  map.roots.push(t);
+  commit();
+}
+
 // A NEW PARENT AND A CROSS-LINK'S END ARE TAPPED (DESIGN_NOTES, "HOW IT WORKS ON THE PHONE"), as wiring is in the
 // writer, so the finger doesn't cover where it's going. Empty space stops.
 function choose(kind) {
@@ -1009,6 +1021,8 @@ function renderSheet() {
       commit();
     });
     button(first, 'Move to…', () => choose('move'));
+    if (t.parent)
+      button(first, 'Detach', () => detach(t));
     // SHELVED: set aside, not deleted, with everything under it. Under a shelved topic it's shelved with it - saved by
     // moving it out from under, not here.
     if (t.shelved || !t.parent || !MapData.isShelved(t.parent))
