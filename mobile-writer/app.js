@@ -6,21 +6,9 @@
 // Unity keeps current itself; a scene already in Unity is export/scenes/<id>.json, and goes back with the version it
 // was opened from ("based"), for Unity to merge. Everything here is kept on this phone (localStorage) until it's sent.
 
-const $ = (selector) => document.querySelector(selector);
-
-const store = {
-  get(key, fallback) {
-    try {
-      const value = localStorage.getItem('mw.' + key);
-      return value ? JSON.parse(value) : fallback;
-    } catch {
-      return fallback;
-    }
-  },
-  set(key, value) {
-    localStorage.setItem('mw.' + key, JSON.stringify(value));
-  },
-};
+// What every app of the site's has: shared/app.js.
+const { $, toast, ask, when } = App;
+const store = App.store('mw');
 
 let settings = store.get('settings', { owner: '', repo: '', branch: 'main', token: '' });
 let story = store.get('story', null);       // export/story.json, as last fetched
@@ -42,20 +30,6 @@ function newId() {
 
 function saveScenes() {
   store.set('scenes', scenes);
-}
-
-let toastTimer = 0;
-function toast(text) {
-  let el = $('#toast');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toast';
-    document.body.appendChild(el);
-  }
-  el.textContent = text;
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 4000);
 }
 
 // ---- GitHub ---------------------------------------------------------------------------------------
@@ -120,11 +94,6 @@ async function refresh() {
       : e.message);
   }
   renderHome();
-}
-
-function when(iso) {
-  const date = new Date(iso);
-  return isNaN(date) ? 'unknown' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 // ---- The story, from Unity -------------------------------------------------------------------------
@@ -247,14 +216,6 @@ function renderHome() {
 }
 
 // ---- Dialogs ---------------------------------------------------------------------------------------
-
-function ask(dialog) {
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
-    dialog.returnValue = '';
-    dialog.showModal();
-  });
-}
 
 async function openSettings() {
   const dialog = $('#settings');
@@ -1294,36 +1255,8 @@ map.addEventListener('pointercancel', onUp);
 map.addEventListener('wheel', onWheel, { passive: false });
 window.addEventListener('pagehide', saveScenes);
 
-// Installable: kept on the phone (sw.js), so it opens full screen from the home screen, with or without a signal.
-if ('serviceWorker' in navigator)
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-
-// AN INSTALL BUTTON (his: "I can't get the app install prompt to consistently pop up on my chrome app"): shown until
-// it's opened from the home screen. Chrome's own prompt, kept for when it's tapped, where Chrome offers one; where it
-// doesn't, how to do it by hand.
-let installPrompt = null;
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-$('#install').hidden = installed();
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  installPrompt = e;
-});
-window.addEventListener('appinstalled', () => {
-  installPrompt = null;
-  $('#install').hidden = true;
-});
-$('#install').addEventListener('click', async () => {
-  if (installPrompt) {
-    installPrompt.prompt();
-    await installPrompt.userChoice;
-    installPrompt = null;
-    return;
-  }
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  alert(apple
-    ? 'In Safari, tap the Share button (the square with an arrow), then Add to Home Screen.'
-    : 'In Chrome, tap the three dots at the top right, then Add to Home screen (or Install app). If it\'s already installed, open it from its icon.');
-});
+// Kept on the phone, and its Install button: shared/app.js.
+App.installable($('#install'));
 
 show('home');
 renderHome();
