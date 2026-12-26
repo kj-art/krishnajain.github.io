@@ -584,19 +584,40 @@ class Merge {
       const b = B.get(id), o = O.get(id), t = T.get(id);
       const oMoved = !!o && (!b || Merge.moved(b, o)), tMoved = !!t && (!b || Merge.moved(b, t));
       const from = !o ? t : !t ? o : oMoved && tMoved ? (theirsNewer ? t : o) : tMoved ? t : o;
-      place.set(id, { parent: from.parent?.id ?? null, at: { x: from.at.x, y: from.at.y } });
+      place.set(id, { parent: from.parent?.id ?? null, at: { x: from.at.x, y: from.at.y }, side: from });
     }
 
     // a topic whose parent is gone goes where its parent was, climbing as far as it must
-    for (const id of merged.keys()) {
-      let { parent, at } = place.get(id);
-      while (parent != null && !merged.has(parent)) {
-        const gone = B.get(parent) ?? O.get(parent) ?? T.get(parent) ?? null;
-        const by = gone?.at ?? { x: 0, y: 0 };
-        at = { x: Math.fround(at.x + by.x), y: Math.fround(at.y + by.y) };
-        parent = gone?.parent?.id ?? null;
+    const climb = () => {
+      for (const id of merged.keys()) {
+        let { parent, at, side } = place.get(id);
+        while (parent != null && !merged.has(parent)) {
+          const gone = B.get(parent) ?? O.get(parent) ?? T.get(parent) ?? null;
+          const by = gone?.at ?? { x: 0, y: 0 };
+          at = { x: Math.fround(at.x + by.x), y: Math.fround(at.y + by.y) };
+          parent = gone?.parent?.id ?? null;
+        }
+        place.set(id, { parent, at, side });
       }
-      place.set(id, { parent, at });
+    };
+
+    // TWO MOVES THAT WOULD PUT TOPICS UNDER EACH OTHER: one side moving A under B while the other moved B under A left
+    // each under the other, joined to nothing, and both dropped out of the map. The newer side's move wins, as with
+    // any move both sides made: a topic in the loop that the older side moved goes back to where the newer side has
+    // it. If none can - a loop made by climbing past a deleted parent - the first in it floats where it was.
+    const older = theirsNewer ? O : T, newer = theirsNewer ? T : O;
+    for (climb(); ; climb()) {
+      const loop = Merge.loop(place);
+      if (!loop)
+        break;
+      const back = loop.find((id) => place.get(id).side === (older.get(id) ?? null) && newer.has(id));
+      if (back !== undefined) {
+        const n = newer.get(back);
+        place.set(back, { parent: n.parent?.id ?? null, at: { x: n.at.x, y: n.at.y }, side: n });
+      } else {
+        const first = place.get(loop[0]);
+        place.set(loop[0], { parent: null, at: MapData.spot(first.side), side: first.side });
+      }
     }
 
     // the tree, each parent's children in the order of the side that reordered them - the newer if both did
@@ -640,6 +661,23 @@ class Merge {
       if (!result.includes(id))
         result.push(id);
     return result;
+  }
+
+  // A loop in where the topics are - each under the next, the last under the first - or null. Parents are all in the
+  // map by now, or null.
+  static loop(place) {
+    const done = new Set();
+    for (const start of place.keys()) {
+      const path = [];
+      for (let id = start; id != null && !done.has(id); id = place.get(id).parent) {
+        const at = path.indexOf(id);
+        if (at >= 0)
+          return path.slice(at);
+        path.push(id);
+      }
+      path.forEach((id) => done.add(id));
+    }
+    return null;
   }
 
   // The order of what's in both lists - whether one side reordered rather than only added or removed.
