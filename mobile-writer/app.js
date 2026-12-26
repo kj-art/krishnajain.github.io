@@ -932,106 +932,38 @@ function bringIntoView(card) {
   applyView();
 }
 
-const pointers = new Map();
-let gesture = null;
-
-function onDown(e) {
-  const map = $('#map');
-  map.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 2) {
-    const [a, b] = [...pointers.values()];
-    gesture = { kind: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view0: { ...scene.view } };
-    return;
-  }
-  if (pointers.size > 2)
-    return;
+// What a finger pressed on the map, for the view (shared/view.js) - a card to drag, a note's corner to size, a port
+// or a wire to tap - or null where it's the map's, to pan.
+function press(e) {
   const target = e.target;
   const cardEl = target.closest('.card');
-  gesture = {
-    kind: 'one', x0: e.clientX, y0: e.clientY, moved: false, view0: { ...scene.view },
-    port: target.closest('.port'), cardEl, wire: target.closest('path.hit'),
-  };
+  const g = { port: target.closest('.port'), cardEl, wire: target.closest('path.hit') };
+  const grid = () => sizes().grid;
   if (target.closest('.resize')) {
-    const note = item(cardEl.dataset.id), { w, h } = size(note);
-    gesture.resize = note;
-    gesture.at = { w, h };
-  } else if (cardEl && !gesture.port) {
-    const card = item(cardEl.dataset.id);
-    gesture.card = card;
-    gesture.at = { x: card.x, y: card.y };
-  }
-}
-
-function onMove(e) {
-  if (!pointers.has(e.pointerId) || !gesture)
-    return;
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  const rect = $('#map').getBoundingClientRect();
-  if (gesture.kind === 'pinch') {
-    if (pointers.size < 2)
-      return;
-    const [a, b] = [...pointers.values()];
-    const { view0, mid0, d0 } = gesture;
-    const s = Math.min(3, Math.max(0.2, (view0.s * Math.hypot(a.x - b.x, a.y - b.y)) / d0));
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const wx = (mid0.x - rect.left - view0.x) / view0.s, wy = (mid0.y - rect.top - view0.y) / view0.s;
-    scene.view = { s, x: mid.x - rect.left - wx * s, y: mid.y - rect.top - wy * s };
-    applyView();
-    return;
-  }
-  if (gesture.kind !== 'one')
-    return;
-  const dx = e.clientX - gesture.x0, dy = e.clientY - gesture.y0;
-  if (!gesture.moved && Math.hypot(dx, dy) < 8)
-    return;
-  if (!gesture.moved && (gesture.card || gesture.resize))
-    snapshot();
-  gesture.moved = true;
-  if (gesture.resize) {
-    const z = sizes();
-    gesture.resize.width = Math.max(z.noteMinWidth || 6 * z.grid, gesture.at.w + dx / scene.view.s);
-    gesture.resize.height = Math.max(z.noteMinHeight || 3 * z.grid, gesture.at.h + dy / scene.view.s);
-    renderMap();
-  } else if (gesture.card)
-    moveCard(gesture.card, gesture.at.x + dx / scene.view.s, gesture.at.y + dy / scene.view.s, false);
-  else {
-    scene.view.x = gesture.view0.x + dx;
-    scene.view.y = gesture.view0.y + dy;
-    applyView();
-  }
-}
-
-function onUp(e) {
-  if (!pointers.delete(e.pointerId) || !gesture)
-    return;
-  if (gesture.kind === 'pinch') {
-    gesture = pointers.size ? { kind: 'done' } : null;
-    changed(true);
-    return;
-  }
-  if (gesture.kind === 'done') {
-    if (!pointers.size)
-      gesture = null;
-    return;
-  }
-  const g = gesture;
-  gesture = null;
-  if (g.moved) {
-    if (g.resize) {
-      const grid = sizes().grid;
-      g.resize.width = Math.round(g.resize.width / grid) * grid;
-      g.resize.height = Math.round(g.resize.height / grid) * grid;
+    const note = item(cardEl.dataset.id), at = size(note);
+    g.drag = (dx, dy, first) => {
+      if (first)
+        snapshot();
+      const z = sizes();
+      note.width = Math.max(z.noteMinWidth || 6 * z.grid, at.w + dx / scene.view.s);
+      note.height = Math.max(z.noteMinHeight || 3 * z.grid, at.h + dy / scene.view.s);
       renderMap();
-    }
-    if (g.card) {
-      const grid = sizes().grid;
-      moveCard(g.card, Math.round(g.card.x / grid) * grid, Math.round(g.card.y / grid) * grid, true);
-    }
-    changed(!g.card && !g.resize);
-    return;
+    };
+    g.drop = () => {
+      note.width = Math.round(note.width / grid()) * grid();
+      note.height = Math.round(note.height / grid()) * grid();
+      renderMap();
+    };
+  } else if (cardEl && !g.port) {
+    const card = item(cardEl.dataset.id), at = { x: card.x, y: card.y };
+    g.drag = (dx, dy, first) => {
+      if (first)
+        snapshot();
+      moveCard(card, at.x + dx / scene.view.s, at.y + dy / scene.view.s, false);
+    };
+    g.drop = () => moveCard(card, Math.round(card.x / grid()) * grid(), Math.round(card.y / grid()) * grid(), true);
   }
-  tap(g);
+  return g;
 }
 
 // A card where it's dragged; the frame's Start and End stay where they're put from then on.
@@ -1100,17 +1032,6 @@ function tap(g) {
   else
     chosen = null;
   render();
-}
-
-// A mouse wheel zooms, for trying it out on a computer.
-function onWheel(e) {
-  e.preventDefault();
-  const rect = $('#map').getBoundingClientRect();
-  const v = scene.view;
-  const s = Math.min(3, Math.max(0.2, v.s * Math.exp(-e.deltaY / 500)));
-  const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  scene.view = { s, x: px - ((px - v.x) / v.s) * s, y: py - ((py - v.y) / v.s) * s };
-  applyView();
 }
 
 // ---- Sending ---------------------------------------------------------------------------------------
@@ -1205,12 +1126,16 @@ $('#scene-title').addEventListener('click', async () => {
 });
 for (const b of document.querySelectorAll('#add button'))
   b.addEventListener('click', () => add(b.dataset.kind));
-const map = $('#map');
-map.addEventListener('pointerdown', onDown);
-map.addEventListener('pointermove', onMove);
-map.addEventListener('pointerup', onUp);
-map.addEventListener('pointercancel', onUp);
-map.addEventListener('wheel', onWheel, { passive: false });
+View.attach($('#map'), {
+  view: () => scene.view,
+  set: (view) => {
+    scene.view = view;
+    applyView();
+  },
+  min: 0.2, max: 3,
+  press, tap,
+  done: (viewOnly) => changed(viewOnly),
+});
 window.addEventListener('pagehide', saveScenes);
 
 // Kept on the phone, and its Install button: shared/app.js.
