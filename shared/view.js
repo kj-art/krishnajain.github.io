@@ -24,6 +24,27 @@ const View = {
     let gesture = null;
     const clamp = (s) => Math.min(o.max, Math.max(o.min, s));
 
+    // A tap the app took is not also the browser's. The browser's own mousedown and click for a finger come after
+    // pointerup, at whatever is under it by then - the sheet a tapped card just opened: its note taking the
+    // keyboard, a button pressed, its words looked up by Chrome's Touch to Search, its banner over the tabs. Until
+    // the next finger goes down, one landing outside the map is swallowed, and a click anywhere is called handled.
+    let tapped = false;
+    document.addEventListener('pointerdown', () => (tapped = false), true);
+    const swallow = (e) => {
+      if (!tapped)
+        return;
+      if (e.type === 'click') {
+        tapped = false;
+        e.preventDefault();
+      }
+      if (!element.contains(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener('mousedown', swallow, true);
+    document.addEventListener('click', swallow, true);
+
     element.addEventListener('pointerdown', (e) => {
       const pressed = pointers.size === 0 ? o.press(e) : null;
       if (pressed === false)
@@ -90,6 +111,7 @@ const View = {
         o.done(!g.drag);
         return;
       }
+      tapped = e.pointerType !== 'mouse';    // a mouse's mousedown came before, and its click is on the map
       o.tap(g);
     };
     element.addEventListener('pointerup', up);

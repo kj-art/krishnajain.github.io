@@ -3,6 +3,11 @@
    colors. What Unity draws the same size on the screen at every zoom - a line's width, a mark, an outline - is
    divided by the zoom here, --s, since the whole world is scaled. */
 
+/* Words that aren't typed in aren't selectable - a sheet's heading and labels too, not only a topic's - so a tap on
+   them is never Chrome's Touch to Search, its banner over the sheet's tabs. What's typed in still is. */
+body { user-select: none; -webkit-user-select: none; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+
 header.bar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 header.bar button { padding: 8px 10px; }
 #search { padding-top: 8px; }
