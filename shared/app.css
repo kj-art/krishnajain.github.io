@@ -43,6 +43,14 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 /* What a tap does next, while it's choosing something - a card to wire to, a topic to move under */
 .banner { margin: 0; padding: 8px 10px; background: #5a4a1e; border-radius: 6px; font-size: 14px; }
 
+/* A SHELVED CARD - an idea set aside, not deleted (the game repo's MapView/MapViewShelved.cs draws it the same in
+   Unity): its words struck through (.strike), and the whole card faded toward the map behind it (--behind) by a veil
+   over everything in it. What's for working on it goes over the veil (z-index 2). The card is positioned. */
+.shelved { isolation: isolate; }    /* its veil over its own insides only, not a card it overlaps */
+.shelved .strike { text-decoration: line-through; }
+.shelved::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--behind, #1c1c1c); opacity: 0.55;
+  pointer-events: none; z-index: 1; }
+
 .big { margin: 8px; padding: 14px; font-size: 18px; margin-bottom: max(8px, env(safe-area-inset-bottom)); }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid #55555c; border-radius: 10px; width: min(92vw, 420px); }

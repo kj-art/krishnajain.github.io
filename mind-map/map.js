@@ -22,7 +22,7 @@ const MapData = {
 
   topic(fields) {
     return Object.assign({
-      id: null, text: '', note: '', check: null, icon: null, color: null, size: 1, style: 0, width: null,
+      id: null, text: '', note: '', check: null, shelved: false, icon: null, color: null, size: 1, style: 0, width: null,
       align: 'left', valign: 'bottom', layout: null, url: null, at: { x: 0, y: 0 },
       parent: null, children: [], pictures: [], links: [],
     }, fields);
@@ -69,6 +69,15 @@ const MapData = {
   name(t) {
     const first = CSharp.trim((t.text ?? '').split('\n')[0].split('**').join(''));
     return first.length > 1 && first.startsWith('*') && first.endsWith('*') ? first.slice(1, -1) : first;
+  },
+
+  // SHELVED, ITS OWN OR ITS BRANCH'S: an idea he isn't putting in but hasn't the heart to delete. Everything under a
+  // shelved topic is shelved with it; one is saved by moving it out from under.
+  isShelved(t) {
+    for (let at = t; at; at = at.parent)
+      if (at.shelved)
+        return true;
+    return false;
   },
 
   // Where it sits on the map: its parent's spot and its own step from it.
@@ -245,6 +254,7 @@ const CSharp = {
 
 const MapText = {
   INDENT: '  ',
+  SHELVED: '(shelved)',
   COMMENT: new RegExp(CSharp.WHITE + '*<!--([^\\n]*?)-->' + CSharp.WHITE + '*$', 'u'),
   HEADING: new RegExp('^<!-- heading (\\p{Nd}+):([^\\n]*?)-->' + CSharp.WHITE + '*$', 'u'),
   ESCAPED: new RegExp('^(' + CSharp.WHITE + '|[-*+] |>|→|!\\[|<|\\\\|#|\\p{Nd}+[.)] )', 'u'),
@@ -283,12 +293,14 @@ const MapText = {
     let first = '- ';
     if (t.check != null)
       first += t.check ? '[x] ' : '[ ] ';
-    const iconInText = !!t.icon && !MapData.isImage(t.icon);
+    const iconInText = !!t.icon && !MapData.isImage(t.icon), struck = MapData.isShelved(t);
     if (iconInText)
       first += t.icon + ' ';
-    else if (/^(\[[ xX]\] |\\)/.test(lines[0]))
+    else if (!struck && /^(\[[ xX]\] |\\)/.test(lines[0]))
       first += '\\';    // text that would read as a checkbox, or that starts with the backslash this adds
-    first += lines[0];
+    first += struck ? MapText.strike(lines[0]) : lines[0];
+    if (t.shelved)
+      first += lines[0].length === 0 ? MapText.SHELVED : ' ' + MapText.SHELVED;
 
     const meta = ['id=' + (t.id ?? ''), 'at=' + CSharp.num(t.at.x) + ',' + CSharp.num(t.at.y)];
     if (t.color)
@@ -304,12 +316,14 @@ const MapText = {
       meta.push('icon');
     else if (t.icon)
       meta.push('icon=' + t.icon);
+    if (t.shelved)
+      meta.push('shelved');
     if (t.layout)
       meta.push('layout=' + t.layout);
     out.push(pad + first + '  <!-- ' + meta.join(' ') + ' -->\n');
 
     for (const line of lines.slice(1))
-      out.push(inner + MapText.escape(line) + '\n');
+      out.push(inner + (!struck ? MapText.escape(line) : line.length === 0 ? '\\' : MapText.strike(line)) + '\n');
     if (t.url)
       out.push(inner + '<' + t.url + '>\n');
     for (const p of t.pictures) {
@@ -346,6 +360,15 @@ const MapText = {
   // backslash this adds. An empty line is a lone backslash, since blank lines are skipped.
   escape(line) {
     return line.length === 0 || MapText.ESCAPED.test(line) ? '\\' + line : line;
+  },
+
+  // A shelved topic's line, struck through - an empty one left as it is, since ~~~~ strikes nothing.
+  strike(line) {
+    return line.length === 0 ? line : '~~' + line + '~~';
+  },
+
+  unstrike(line) {
+    return line.length >= 4 && line.startsWith('~~') && line.endsWith('~~') ? line.slice(2, -2) : line;
   },
 
   // An alignment as the file writes it: only what isn't the default - left, and along the bottom.
@@ -405,7 +428,7 @@ const MapText = {
       let line = raw.slice(spaces);
       if (line.startsWith('- ') && spaces % 2 === 0 && spaces / 2 <= stack.length) {
         const depth = spaces / 2;
-        const topic = MapText.readBullet(line.slice(2));
+        const topic = MapText.readBullet(line.slice(2), depth > 0 && MapData.isShelved(stack[depth - 1]));
         stack.length = depth;
         if (depth === 0)
           map.roots.push(topic);
@@ -444,6 +467,8 @@ const MapText = {
         t.pictures.push(p);
       } else if (line.startsWith('<') && line.endsWith('>') && !line.startsWith('<!--'))
         t.url = line.slice(1, -1);
+      else if (MapData.isShelved(t))
+        t.text += '\n' + (line === '\\' ? '' : MapText.unstrike(line));
       else
         t.text += '\n' + (line.startsWith('\\') ? line.slice(1) : line);
     }
@@ -458,9 +483,12 @@ const MapText = {
     return map;
   },
 
-  readBullet(line) {
+  // A bullet's line - struck, under a shelved topic.
+  readBullet(line, struck) {
     let { readable, meta } = MapText.split(line);
     const t = MapData.topic({ id: MapText.get(meta, 'id'), color: Choices.current(MapText.get(meta, 'color')), layout: MapText.get(meta, 'layout') });
+    t.shelved = 'shelved' in meta;
+    struck = struck || t.shelved;
     if ('at' in meta)
       t.at = MapText.vector(meta.at);
     if ('size' in meta)
@@ -483,9 +511,11 @@ const MapText = {
         t.icon = space < 0 ? readable : readable.slice(0, space);
         readable = space < 0 ? '' : readable.slice(space + 1);
       }
-    } else if (readable.startsWith('\\'))
+    } else if (!struck && readable.startsWith('\\'))
       readable = readable.slice(1);
-    t.text = readable;
+    if (t.shelved)
+      readable = readable === MapText.SHELVED ? '' : readable.endsWith(' ' + MapText.SHELVED) ? readable.slice(0, -MapText.SHELVED.length - 1) : readable;
+    t.text = struck ? MapText.unstrike(readable) : readable;
     return t;
   },
 
@@ -746,7 +776,7 @@ class Merge {
   // A topic's own parts, without its place in the tree.
   static copy(t) {
     return MapData.topic({
-      id: t.id, text: t.text, note: t.note, check: t.check, icon: t.icon, color: t.color, size: t.size, style: t.style, width: t.width,
+      id: t.id, text: t.text, note: t.note, check: t.check, shelved: t.shelved, icon: t.icon, color: t.color, size: t.size, style: t.style, width: t.width,
       align: t.align, valign: t.valign, layout: t.layout, url: t.url, at: { x: t.at.x, y: t.at.y },
       pictures: t.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })),
       links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, solid: l.solid })),
@@ -763,6 +793,7 @@ Merge.PARTS = [
   { name: 'text', get: (t) => t.text, copy: (to, from) => { to.text = from.text; } },
   { name: 'note', get: (t) => t.note, copy: (to, from) => { to.note = from.note; } },
   { name: 'checkbox', get: (t) => t.check == null ? '' : t.check ? 'x' : ' ', copy: (to, from) => { to.check = from.check; } },
+  { name: 'shelved', get: (t) => t.shelved ? 'shelved' : '', copy: (to, from) => { to.shelved = from.shelved; } },
   { name: 'icon', get: (t) => t.icon ?? '', copy: (to, from) => { to.icon = from.icon; } },
   { name: 'color', get: (t) => t.color ?? '', copy: (to, from) => { to.color = from.color; } },
   { name: 'size', get: (t) => CSharp.places(t.size, 3), copy: (to, from) => { to.size = from.size; } },

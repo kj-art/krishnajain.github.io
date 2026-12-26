@@ -11,10 +11,11 @@ header.bar button { padding: 8px 10px; }
 #search-count { color: var(--dim); font-size: 14px; white-space: nowrap; }
 #status { margin: 4px 12px; }
 
-#map { position: relative; flex: 1; overflow: hidden; touch-action: none; background: #1c1c1c; }
+#map { position: relative; flex: 1; overflow: hidden; touch-action: none; background: #1c1c1c; --behind: #1c1c1c; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --s: 1; }
 #wires, #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 #wires path { fill: none; stroke-width: max(2px, calc(1.5px / var(--s))); }
+#wires path.shelved { opacity: 0.45; }    /* toward the map behind it as far as the shelved card's veil: 1 - 0.55 */
 #links > path { fill: none; stroke: #b89eff; stroke-width: calc(2px / var(--s)); }    /* not the arrow's own, which is in the line's widths */
 #links > path.dashed { stroke-dasharray: calc(4px / var(--s)) calc(3px / var(--s)); }
 #links text { fill: #ccc; font-size: calc(10px / var(--s)); text-anchor: middle; dominant-baseline: middle; }
@@ -46,7 +47,7 @@ header.bar button { padding: 8px 10px; }
 .mark.url { left: 0; bottom: 0; }
 .fold { position: absolute; width: max(13px, calc(10px / var(--s))); height: max(13px, calc(10px / var(--s))); border-radius: 50%; background: #fff;
   box-shadow: inset 0 0 0 1px #212121; color: #212121; font-size: max(10px, calc(8px / var(--s))); line-height: max(13px, calc(10px / var(--s)));
-  text-align: center; transform: translate(-50%, -50%); }
+  text-align: center; transform: translate(-50%, -50%); z-index: 2; }    /* over a shelved topic's veil: it's for working on it */
 .fold::after { content: ''; position: absolute; inset: calc(-12px / var(--s)); }    /* a finger's room round it */
 .fold.right { left: 100%; top: 50%; }
 .fold.left { left: 0; top: 50%; }

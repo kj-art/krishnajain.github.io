@@ -265,7 +265,7 @@ function topicElement(t, bySource) {
     words.appendChild(tick);
   }
   const said = document.createElement('div');
-  said.className = 'text';
+  said.className = 'text strike';
   said.innerHTML = '<span>' + rich(t) + '</span>';
   words.appendChild(said);
   if (t.width != null) {
@@ -288,6 +288,8 @@ function topicElement(t, bySource) {
     fold.textContent = folded.has(t.id) ? '+' : '−';
     el.appendChild(fold);
   }
+  if (MapData.isShelved(t))
+    el.classList.add('shelved');    // struck through and faded, with everything under it (shared/app.css)
   if (t === selected)
     el.classList.add('picked');
   else if (found.includes(t))
@@ -377,6 +379,8 @@ function renderLines() {
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', d);
     path.style.stroke = Paint.of(t).wire;
+    if (MapData.isShelved(t))
+      path.classList.add('shelved');    // to a shelved topic, faded as it is
     wires.appendChild(path);
   }
   const byId = MapData.byId(map);
@@ -1005,6 +1009,15 @@ function renderSheet() {
       commit();
     });
     button(first, 'Move to…', () => choose('move'));
+    // SHELVED: set aside, not deleted, with everything under it. Under a shelved topic it's shelved with it - saved by
+    // moving it out from under, not here.
+    if (t.shelved || !t.parent || !MapData.isShelved(t.parent))
+      button(row(), 'Shelved', () => {
+        t.shelved = !t.shelved;
+        commit();
+      }, t.shelved ? 'on' : '');
+    else
+      button(row(), 'Shelved, with its branch', () => {}).disabled = true;
     const pictures = row();
     button(pictures, 'Add picture…', () => $('#picture-file').click());
     if (t.pictures.length)
