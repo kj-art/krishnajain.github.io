@@ -23,6 +23,43 @@ const App = {
     };
   },
 
+  // Undo: what it was before each change, the last 100, taken back newest first. pop() is undefined when there's
+  // nothing left.
+  history(limit = 100) {
+    const stack = [];
+    return {
+      push(state) {
+        stack.push(state);
+        if (stack.length > limit)
+          stack.shift();
+      },
+      pop: () => stack.pop(),
+      clear() {
+        stack.length = 0;
+      },
+    };
+  },
+
+  // A labeled text box writing as it's typed: onInput(value, first) - first for its first input since it was gone
+  // into, so each time it's gone into is one undo step.
+  textField(prompt, value, multiline, onInput) {
+    const label = document.createElement('label');
+    label.textContent = prompt;
+    const field = document.createElement(multiline ? 'textarea' : 'input');
+    if (multiline)
+      field.rows = 4;
+    field.value = value;
+    let typed = false;
+    field.addEventListener('focus', () => (typed = false));
+    field.addEventListener('input', () => {
+      const first = !typed;
+      typed = true;
+      onInput(field.value, first);
+    });
+    label.appendChild(field);
+    return label;
+  },
+
   // A message at the bottom for a few seconds.
   toast(text) {
     let el = App.$('#toast');

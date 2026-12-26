@@ -306,7 +306,7 @@ let chosen = null;          // { card: id } or { wire: index }
 let wiringFrom = null;      // { from: id ('' for Start), port }
 let pointingFrom = null;    // a note's id, while taps choose the cards it points at
 let options = new Set();    // the lines that are a choice's options
-let undoStack = [];
+const undoSteps = App.history();
 
 // A SCENE THAT'S IN UNITY, OPENED (export/scenes/<id>.json): this phone's copy, if it has changes not yet sent;
 // otherwise Unity's latest. The scene as it came is kept beside it (`based`), so Unity can tell the phone's changes
@@ -350,7 +350,7 @@ function openScene(id) {
   scene.view ||= { x: 180, y: 40, s: 1 };
   chosen = null;
   wiringFrom = pointingFrom = null;
-  undoStack = [];
+  undoSteps.clear();
   show('editor');
   render();
 }
@@ -371,13 +371,11 @@ function changed(viewOnly) {
 }
 
 function snapshot() {
-  undoStack.push(JSON.stringify({ cards: scene.cards, wires: scene.wires, ends: scene.ends, f: [scene.startMoved, scene.startX, scene.startY] }));
-  if (undoStack.length > 100)
-    undoStack.shift();
+  undoSteps.push(JSON.stringify({ cards: scene.cards, wires: scene.wires, ends: scene.ends, f: [scene.startMoved, scene.startX, scene.startY] }));
 }
 
 function undo() {
-  const last = undoStack.pop();
+  const last = undoSteps.pop();
   if (!last)
     return toast('Nothing to undo.');
   const was = JSON.parse(last);
@@ -784,24 +782,13 @@ function renderSheet() {
 
 // A text box writing straight into the card - one undo step for each time it's gone into.
 function textField(prompt, card, key, multiline) {
-  const label = document.createElement('label');
-  label.textContent = prompt;
-  const field = document.createElement(multiline ? 'textarea' : 'input');
-  if (multiline)
-    field.rows = 4;
-  field.value = card[key] || '';
-  let typed = false;
-  field.addEventListener('focus', () => (typed = false));
-  field.addEventListener('input', () => {
-    if (!typed)
+  return App.textField(prompt, card[key] || '', multiline, (value, first) => {
+    if (first)
       snapshot();
-    typed = true;
-    card[key] = field.value;
+    card[key] = value;
     changed();
     renderMap();
   });
-  label.appendChild(field);
-  return label;
 }
 
 function focusText() {

@@ -11,6 +11,7 @@
 //   min, max            how far out and in it zooms;
 //   press(event)        on a finger going down: null for the view's to pan, or what was pressed, an object the
 //                       gesture keeps - with drag(dx, dy, first) and drop() if it moves something, else only tapped;
+//                       false for neither's - a text field being written in, its caret placed by the browser;
 //   tap(gesture)        a press that didn't move: the gesture, with what press gave;
 //   done(viewOnly)      after a pan, pinch or drag - true when only the view changed;
 // })
@@ -24,6 +25,9 @@ const View = {
     const clamp = (s) => Math.min(o.max, Math.max(o.min, s));
 
     element.addEventListener('pointerdown', (e) => {
+      const pressed = pointers.size === 0 ? o.press(e) : null;
+      if (pressed === false)
+        return;
       element.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -33,7 +37,7 @@ const View = {
       }
       if (pointers.size > 2)
         return;
-      gesture = Object.assign({ kind: 'one', x0: e.clientX, y0: e.clientY, moved: false, view0: { ...o.view() } }, o.press(e) || {});
+      gesture = Object.assign({ kind: 'one', x0: e.clientX, y0: e.clientY, moved: false, view0: { ...o.view() } }, pressed || {});
     });
 
     element.addEventListener('pointermove', (e) => {

@@ -12,9 +12,6 @@
   --wire: #8a8a8a;
 }
 
-#add { padding-bottom: max(8px, env(safe-area-inset-bottom)); overflow-x: auto; }
-#add button { flex: 1 0 auto; padding: 10px 8px; font-size: 14px; }
-
 /* Home */
 #scene-list { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; }
 #scene-list li { display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 8px; margin: 8px 0; padding: 10px 12px; }
@@ -62,10 +59,4 @@
 .port.from::after { box-shadow: 0 0 0 3px #ffd27a; }
 .pin { pointer-events: none; }
 
-#wiring { position: absolute; left: 8px; right: 8px; top: 64px; margin: 0; padding: 8px 10px; background: #5a4a1e; border-radius: 6px; font-size: 14px; pointer-events: none; }
-
-/* The card's sheet */
-#sheet { background: var(--panel); padding: 8px 12px; border-top: 1px solid #44444a; max-height: 55%; overflow-y: auto; }
-#sheet .row { display: flex; gap: 8px; margin-top: 8px; }
-#sheet .row button { flex: 1; }
-#sheet label { margin: 6px 0; }
+#wiring { position: absolute; left: 8px; right: 8px; top: 64px; pointer-events: none; }

@@ -29,6 +29,20 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 .bar h1 { flex: 1; font-size: 18px; margin: 0 4px; }
 .bar .title { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; border: none; font-weight: 600; }
 
+/* A bar of buttons along the bottom, each its share of the width */
+.bar.bottom { padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); overflow-x: auto; }
+.bar.bottom button { flex: 1 0 auto; padding: 10px 8px; font-size: 14px; }
+
+/* What's chosen, to write in or act on: a panel above the bottom bar, its buttons in rows */
+#sheet { background: var(--panel); padding: 8px 12px; border-top: 1px solid #44444a; max-height: 55%; overflow-y: auto; }
+#sheet[hidden] { display: none; }
+#sheet .row { display: flex; gap: 8px; margin-top: 8px; }
+#sheet .row button { flex: 1; }
+#sheet label { margin: 6px 0; }
+
+/* What a tap does next, while it's choosing something - a card to wire to, a topic to move under */
+.banner { margin: 0; padding: 8px 10px; background: #5a4a1e; border-radius: 6px; font-size: 14px; }
+
 .big { margin: 8px; padding: 14px; font-size: 18px; margin-bottom: max(8px, env(safe-area-inset-bottom)); }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid #55555c; border-radius: 10px; width: min(92vw, 420px); }
