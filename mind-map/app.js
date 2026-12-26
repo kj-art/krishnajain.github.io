@@ -165,7 +165,8 @@ function pictureUrl(where) {
         if (cache)
           await cache.put(key, new Response(blob));
       }
-      return URL.createObjectURL(blob);
+      // an MP4 told it's a video, whatever GitHub called it, or the phone won't play it
+      return URL.createObjectURL(isVideo(where.path) ? new Blob([blob], { type: 'video/mp4' }) : blob);
     })().catch((e) => {
       pictureUrls.delete(key);    // tried again at the next drawing
       throw e;
@@ -186,9 +187,15 @@ async function tidyPictures(bySource) {
       await cache.delete(request);
 }
 
+// AN MP4 PICTURE plays, muted and over and over, as a GIF does - and as it is: Unity makes it no copy (his: "if we
+// can play mp4s as is, then I'm happy to keep them that way").
+function isVideo(path) {
+  return /\.mp4$/i.test(path || '');
+}
+
 let redrawTimer = 0;
 function pictureArrived(img, p, where) {
-  const w = img.naturalWidth, h = img.naturalHeight;
+  const w = img.naturalWidth || img.videoWidth, h = img.naturalHeight || img.videoHeight;
   if (!w || !h)
     return;
   const k = where.longest ? where.longest / Math.max(w, h) : 1;    // a copy: the source's size, from its longest side
@@ -241,14 +248,21 @@ function topicElement(t, bySource) {
   const row = document.createElement('div');
   row.className = 'row';
   const picture = (p) => {
-    const img = document.createElement('img');
+    const video = isVideo(p.file);
+    const img = document.createElement(video ? 'video' : 'img');
     const { w, h } = pictureSize(p);
     img.style.width = w + 'px';
     img.style.height = h + 'px';
-    img.alt = '';
+    if (video) {
+      // a phone plays one by itself only muted and inline - as attributes, which Safari goes by, not just properties
+      for (const name of ['muted', 'loop', 'autoplay', 'playsinline', 'disablepictureinpicture'])
+        img.setAttribute(name, '');
+      img.muted = true;
+    } else
+      img.alt = '';
     const where = pictureFile(p, bySource);
     pictureUrl(where).then((url) => {
-      img.addEventListener('load', () => pictureArrived(img, p, where), { once: true });
+      img.addEventListener(video ? 'loadedmetadata' : 'load', () => pictureArrived(img, p, where), { once: true });
       img.src = url;
     }, () => {});
     return img;

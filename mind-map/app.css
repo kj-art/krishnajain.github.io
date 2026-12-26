@@ -37,7 +37,8 @@ header.bar button { padding: 8px 10px; }
 .topic.wraps .text { white-space: pre-wrap; overflow-wrap: break-word; flex: 1; }
 .topic.center .text { text-align: center; }
 .topic.right .text { text-align: right; }
-.topic img { display: block; object-fit: contain; flex: none; }
+.topic img, .topic video { display: block; object-fit: contain; flex: none; }
+.topic video { pointer-events: none; }    /* a touch is the topic's, never the video's own */
 .topic .tick { flex: none; width: 1em; height: 1em; background: #fff; border-radius: 2px; box-shadow: inset 0 0 0 max(1px, calc(1px / var(--s))) #212121;
   color: #212121; font-size: inherit; line-height: 1em; text-align: center; }
 
