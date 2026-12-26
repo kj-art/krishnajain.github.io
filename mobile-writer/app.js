@@ -114,6 +114,27 @@ function noteTypes() {
   ];
 }
 
+// HOW FAR ALONG A SCENE IS (the game repo's DESIGN_NOTES, "how far along a scene is"): only shown here, at the top of
+// the open scene - set in Unity (his: "I don't think we need to see the progress math on the mobile version"). The
+// levels as Unity sent them, or the editor's own until it has.
+function progressLevels() {
+  return story?.progressLevels?.length ? story.progressLevels : [
+    { key: 'notStarted', name: 'Not started', rank: 0, color: '#855e38' },
+    { key: 'rework', name: 'Rework', rank: 0, color: '#f2943d' },
+    { key: 'roughDraft', name: 'Rough draft', rank: 1, color: '#dbcc5c' },
+    { key: 'settled', name: 'Settled', rank: 2, color: '#73d973' },
+  ];
+}
+
+// A scene's level: Unity's, once Unity has it; until then the one it will get when brought in - a rough draft if
+// it has a line, not started if it doesn't.
+function progressOf(scene) {
+  const levels = progressLevels();
+  const inUnity = (story?.quests || []).flatMap((q) => q.sequences || []).flatMap((s) => s.scenes || []).find((s) => s.id === scene.id);
+  const key = inUnity?.progress || (scene.cards.some((c) => c.kind === 'line') ? 'roughDraft' : 'notStarted');
+  return { level: levels.find((l) => l.key === key) || levels[0], guessed: !inUnity?.progress };
+}
+
 // A note's type - the first, for one naming none or one since removed, as in the editor.
 function noteType(card) {
   const types = noteTypes();
@@ -162,7 +183,8 @@ function renderHome() {
     const state = document.createElement('span');
     const s = states[scene.id];
     state.className = 'state ' + (s || '');
-    state.textContent = s === 'in' ? 'In Unity' : s === 'sent' ? 'Sent' : 'Draft';
+    // not "Draft", beside the scene levels' "Rough draft" (his: '"not sent" is fine')
+    state.textContent = s === 'in' ? 'In Unity' : s === 'sent' ? 'Sent' : 'Not sent';
     const remove = document.createElement('button');
     remove.textContent = '×';
     remove.title = 'Delete from this phone';
@@ -492,6 +514,11 @@ function optionsIn() {
 
 function render() {
   $('#scene-title').textContent = scene.name || '(no name)';
+  const { level, guessed } = progressOf(scene);
+  const progress = $('#scene-progress');
+  progress.textContent = level.name;
+  progress.style.setProperty('--c', level.color);
+  progress.title = guessed ? `What Unity will mark it when it's brought in - set it there.` : 'How far along it is - set in Unity.';
   renderMap();
   renderSheet();
 }

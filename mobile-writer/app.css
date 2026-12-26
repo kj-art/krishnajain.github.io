@@ -21,6 +21,10 @@
 #scene-list .state.sent { background: #2d4a73; }
 #scene-list .state.in { background: #2d5e3a; }
 
+/* How far along the open scene is, beside its name: its level's color as a dot */
+#scene-progress { flex: none; font-size: 12px; color: var(--dim); white-space: nowrap; }
+#scene-progress::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--c); }
+
 /* The map */
 #map { position: relative; flex: 1; overflow: hidden; touch-action: none; background:
   radial-gradient(circle, #2c2c30 1px, transparent 1px) 0 0 / 25px 25px, var(--bg); }
