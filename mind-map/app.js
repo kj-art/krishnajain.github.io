@@ -3,8 +3,11 @@
 // THE MIND MAP ON THE PHONE (the game repo's Notes/DESIGN_NOTES.md, "THE MIND MAP" - "HOW IT WORKS ON THE PHONE" and
 // "THE PHONE APP'S FIRST VERSION"): the sync repo's mindmap/Mind Map.md, drawn as Unity's Mind Map window draws it
 // (MindMapWindow.cs) - read here by map.js, Unity's reader rule for rule. This step reads and shows it: it opens where
-// it was left, one finger pans and two zoom, a branch folds at its root's mark, Find goes to a topic by its words, and
-// a tap on a topic shows its note. Editing and sending come next.
+// it was left, one finger pans and two zoom, a branch folds at its root's mark, Find goes to a topic by its words.
+// EDITING as Unity edits, one topic at a time: a tap selects a topic and a bar at the bottom offers + Child,
+// + Sibling, Note, Link, Style and More; a tap on it again edits its text where it sits; dragging it moves its
+// branch; a new parent or a cross-link's end is tapped. Every change is kept on the phone at once, and Undo takes
+// it back. Sending comes next.
 const { $, toast } = App;
 const store = App.store('mm');
 
@@ -13,7 +16,8 @@ const BASE = 12, PAD_X = 8, PAD_Y = 5, LEAST_WORDS = 40;    // Unity's, at zoom 
 const READABLE = 0.4;    // further out, no words or marks (Unity's MapView.CardText.From)
 const FARTHEST = 0.02, CLOSEST = 1.5;
 
-let text = store.get('text', null);          // the map's file, as last fetched
+let text = store.get('text', null);          // the map's file as the phone has it, its changes in
+let based = store.get('based', text);        // as last fetched - what it was before the phone's changes
 let fetched = store.get('fetched', null);    // when
 let copies = store.get('copies', null);      // the phone-images branch's copies.txt
 let dims = store.get('dims', {});            // a picture source's width and height, so it lays out before it loads
@@ -23,6 +27,11 @@ let map = null;
 let boxes = new Map();                       // a topic -> { el, x, y, w, h }
 let selected = null;                         // a topic
 let found = [], foundAt = -1;
+let uploads = store.get('uploads', []);      // pictures added here, "images/x.jpg", kept with the pictures until sent
+let sheetMode = null;                        // what the sheet shows: 'note', 'style' or 'more'
+let choosing = null;                         // { kind: 'link' or 'move', from: a topic } while a tap chooses
+let editing = null;                          // { t, chain } while a topic's text is written in
+const undoSteps = App.history();             // the map's file before each change
 
 // ---- Colors, as Unity draws them ----------------------------------------------------------------
 
@@ -167,6 +176,8 @@ async function tidyPictures(bySource) {
   if (!map || !('caches' in window))
     return;
   const wanted = new Set(MapData.all(map).flatMap((t) => t.pictures).map((p) => pictureKey(pictureFile(p, bySource))));
+  for (const file of uploads)
+    wanted.add(pictureKey({ path: 'mindmap/' + file, ref: null }));
   const cache = await caches.open(PICTURES);
   for (const request of await cache.keys())
     if (!wanted.has(request.url))
@@ -445,12 +456,28 @@ function topicOf(el) {
   return null;
 }
 
+// What a finger going down is on: the text being written in is the browser's, for its caret; a fold mark, a
+// checkbox, a note or web link mark; the selected topic, which drags with its branch; another topic, tapped.
+// Anywhere else it pans.
 function press(e) {
+  if (e.target.closest('#edit'))
+    return false;
   const fold = e.target.closest('.fold');
   if (fold)
     return { fold: topicOf(fold.parentElement) };
   const card = e.target.closest('.topic');
-  return card ? { topic: topicOf(card) } : null;    // a drag from a topic pans, as from anywhere: nothing moves yet
+  if (!card)
+    return null;
+  const t = topicOf(card);
+  if (!choosing) {
+    if (e.target.closest('.tick'))
+      return { tick: t };
+    if (e.target.closest('.mark.note'))
+      return { note: t };
+    if (e.target.closest('.mark.url'))
+      return { url: t };
+  }
+  return t === selected && !choosing ? Object.assign({ topic: t }, dragging(t)) : { topic: t };
 }
 
 function tap(g) {
@@ -461,47 +488,625 @@ function tap(g) {
       folded.add(g.fold.id);
     store.set('folded', [...folded]);
     render();
+    placeEdit();
     return;
   }
-  select(g.topic || null);
+  if (choosing) {
+    chose(g.topic || null);
+    return;
+  }
+  if (g.url) {
+    window.open(g.url.url, '_blank', 'noopener');
+    return;
+  }
+  const t = g.tick || g.note || g.topic || null;
+  if (editing && editing.t === t && !g.tick)
+    return;
+  finishEdit();
+  if (g.tick) {
+    g.tick.check = !g.tick.check;
+    commit();
+    return;
+  }
+  if (g.note) {
+    select(t);
+    showSheet('note');
+    return;
+  }
+  if (t && t === selected) {
+    startEdit(t);
+    return;
+  }
+  select(t);
+}
+
+// A selected topic dragged: its branch with it, each child keeping its step from it (Unity's drag). The boxes move
+// as it goes; the map is drawn again, and kept, when it's let go.
+function dragging(t) {
+  let start, branch;
+  return {
+    drag(dx, dy, first) {
+      if (first) {
+        finishEdit();
+        start = { x: t.at.x, y: t.at.y, boxes: new Map() };
+        branch = MapData.branch(t).filter((x) => boxes.has(x));
+        for (const x of branch)
+          start.boxes.set(x, { x: boxes.get(x).x, y: boxes.get(x).y });
+      }
+      t.at = { x: Math.fround(start.x + dx / view.s), y: Math.fround(start.y + dy / view.s) };
+      for (const x of branch) {
+        const box = boxes.get(x), was = start.boxes.get(x);
+        box.x = was.x + dx / view.s;
+        box.y = was.y + dy / view.s;
+        box.el.style.left = box.x + 'px';
+        box.el.style.top = box.y + 'px';
+      }
+      renderLines();
+    },
+    drop() {
+      commit();
+    },
+  };
 }
 
 function select(t) {
+  flushTyping();
   selected = t;
   for (const [x, box] of boxes) {
     box.el.classList.toggle('picked', x === selected);
     box.el.classList.toggle('found', x !== selected && found.includes(x));
   }
+  // its note shows if it has one; the style sheet stays, to give one look to topic after topic
+  if (!t || sheetMode !== 'style')
+    sheetMode = t && (t.note || t.url) ? 'note' : null;
   renderSheet();
+  renderBar();
+  keepInSight();
 }
 
-// Its note and web link, from the bottom, while it's selected.
-function renderSheet() {
-  const sheet = $('#sheet');
-  if (!selected || (!selected.note && !selected.url)) {
-    sheet.hidden = true;
+// The selected topic out from under the sheet and the bar, which come up over the bottom of the map.
+function keepInSight() {
+  const box = selected && boxes.get(selected);
+  if (!box)
+    return;
+  const rect = $('#map').getBoundingClientRect(), card = box.el.getBoundingClientRect();
+  const under = card.bottom - (rect.bottom - 12);
+  if (under <= 0)
+    return;
+  view = { ...view, y: view.y - Math.min(under, card.top - rect.top - 12) };
+  applyView();
+  store.set('view', view);
+}
+
+// ---- Changing the map ---------------------------------------------------------------------------
+
+// After any change to the map: kept on the phone at once and one step of undo, its saved time now - Unity's
+// MapSync.Commit and Edited. Whether anything changed. step: false joins it to the undo step before, as a note's
+// typing is; sheet: false leaves the sheet as it is, its field still being typed in.
+function commit({ step = true, sheet = true } = {}) {
+  if (typingTimer) {
+    clearTimeout(typingTimer);
+    typingTimer = 0;
+    step = step || typingStep;
+    typingStep = false;
+  }
+  if (MapText.write(map) === text)
+    return false;
+  if (step)
+    undoSteps.push(text);
+  map.saved = now();
+  text = MapText.write(map);
+  store.set('text', text);
+  render();
+  placeEdit();
+  renderBar();
+  if (sheet)
+    renderSheet();
+  showChanged();
+  return true;
+}
+
+// A time as the map's file writes it - Unity's MapSync.Now.
+function now() {
+  return new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+}
+
+// UNDO (his, 2026-12-25): back through the changes made since the app was opened, as the writer's Undo is - so
+// Delete asks nothing.
+function undo() {
+  finishEdit();
+  flushTyping();
+  const was = undoSteps.pop();
+  if (was === undefined)
+    return toast('Nothing to undo.');
+  const id = selected?.id;
+  map = MapText.read(was);
+  map.saved = now();    // an undo is a change too: newer than what it undoes
+  text = MapText.write(map);
+  store.set('text', text);
+  selected = MapData.byId(map).get(id) || null;
+  choosing = null;
+  render();
+  renderBar();
+  renderSheet();
+  renderBanner();
+  showChanged();
+}
+
+function newId() {
+  const used = new Set(MapData.all(map).map((t) => t.id));
+  const digits = '0123456789abcdefghijklmnopqrstuvwxyz';
+  let id;
+  do
+    id = Array.from({ length: 6 }, () => digits[Math.floor(Math.random() * 36)]).join('');
+  while (used.has(id));
+  return id;
+}
+
+// A topic's size as it's drawn at zoom 1 - Unity's Size: its box, or measured apart if it's folded away.
+function size(t) {
+  const box = boxes.get(t);
+  if (box)
+    return { w: box.w, h: box.h };
+  const el = topicElement(t, copyList());
+  $('#topics').appendChild(el);
+  const measured = { w: el.offsetWidth, h: el.offsetHeight };
+  el.remove();
+  return measured;
+}
+
+// Under the one above, 14 apart - where Unity puts a new topic, or one moved, after another.
+function below(t) {
+  return { x: t.at.x, y: Math.fround(t.at.y + Math.fround(size(t).h + 14)) };
+}
+
+function unfold(t) {
+  if (t && folded.delete(t.id)) {
+    store.set('folded', [...folded]);
+    render();
+  }
+}
+
+// A new topic under parent, after the one given, or last; its text written in at once (Unity's Add). chain: Enter
+// on it adds the next, so a list is type, Enter, type.
+function add(parent, after) {
+  finishEdit();
+  unfold(parent);
+  const t = MapData.topic({ id: newId(), parent });
+  const into = parent ? parent.children : map.roots;
+  const last = parent && parent.children[parent.children.length - 1];
+  if (after)
+    t.at = below(after);
+  else if (last)
+    t.at = below(last);
+  else if (parent) {
+    const away = parent.parent && parent.at.x < 0 ? -1 : 1;    // on from its parent, the way the branch goes
+    t.at = { x: Math.fround(away * Math.fround(size(parent).w / 2 + 110)), y: 0 };
+  }
+  const at = after ? into.indexOf(after) : -1;
+  into.splice(at >= 0 ? at + 1 : into.length, 0, t);
+  selected = t;
+  sheetMode = null;
+  commit();
+  startEdit(t, true);
+}
+
+// A topic and its branch, and the cross-links to them; its parent selected (Unity's Delete).
+function remove(t) {
+  finishEdit();
+  const gone = new Set(MapData.branch(t).map((x) => x.id));
+  const list = t.parent ? t.parent.children : map.roots;
+  list.splice(list.indexOf(t), 1);
+  for (const other of MapData.all(map))
+    other.links = other.links.filter((l) => !gone.has(l.to));
+  selected = t.parent && !gone.has(t.parent.id) ? t.parent : null;
+  sheetMode = null;
+  commit();
+}
+
+// A branch under a new parent, after its last child (Unity's MoveUnder).
+function moveUnder(t, parent) {
+  unfold(parent);
+  const list = t.parent ? t.parent.children : map.roots;
+  list.splice(list.indexOf(t), 1);
+  const last = parent.children[parent.children.length - 1];
+  t.at = last ? below(last) : { x: Math.fround(size(parent).w / 2 + 110), y: 0 };
+  t.parent = parent;
+  parent.children.push(t);
+}
+
+// A NEW PARENT AND A CROSS-LINK'S END ARE TAPPED (DESIGN_NOTES, "HOW IT WORKS ON THE PHONE"), as wiring is in the
+// writer, so the finger doesn't cover where it's going. Empty space stops.
+function choose(kind) {
+  finishEdit();
+  choosing = { kind, from: selected };
+  sheetMode = null;
+  renderSheet();
+  renderBar();
+  renderBanner();
+}
+
+function chose(t) {
+  const { kind, from } = choosing;
+  choosing = null;
+  renderBanner();
+  if (t && kind === 'link' && t !== from) {
+    from.links.push(MapData.link({ to: t.id }));
+    commit();
+  } else if (t && kind === 'move') {
+    if (MapData.branch(from).includes(t))
+      toast('A topic can\'t go under its own branch.');
+    else {
+      moveUnder(from, t);
+      commit();
+    }
+  }
+  renderBar();
+}
+
+function renderBanner() {
+  const banner = $('#choosing');
+  banner.hidden = !choosing;
+  if (choosing)
+    banner.textContent = choosing.kind === 'link' ? 'Tap the topic it points to. Tap empty space to stop.' : 'Tap its new parent. Tap empty space to stop.';
+}
+
+// ---- Writing a topic's text where it sits ---------------------------------------------------------
+
+// A text box over its words, the size they're drawn and growing as they're typed (Unity's EditField): Enter finishes
+// - and on a new topic adds the next, so a list is type, Enter, type. Its Markdown shows as it's written, **bold**
+// and all.
+function startEdit(t, chain = false) {
+  finishEdit();
+  if (!boxes.has(t))
+    return;
+  editing = { t, chain };
+  bringToEdit(t);
+  const field = $('#edit');
+  field.value = t.text;
+  field.enterKeyHint = chain ? 'next' : 'done';
+  const paint = Paint.of(t);
+  field.style.background = paint.card;
+  field.style.color = paint.words;
+  field.style.fontSize = BASE * Headings.look(map, t).size + 'px';
+  field.hidden = false;
+  mirror();
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+  renderSheet();
+  renderBar();
+}
+
+// The card shows what's typed, so it grows with it, and the box sits over its words.
+function mirror() {
+  const box = editing && boxes.get(editing.t);
+  if (!box)
+    return;
+  box.el.querySelector('.text > span').textContent = $('#edit').value || ' ';
+  placeEdit();
+}
+
+function placeEdit() {
+  const field = $('#edit');
+  const box = editing && boxes.get(editing.t);
+  if (!box) {
+    field.hidden = true;
     return;
   }
-  sheet.textContent = '';
-  const title = document.createElement('h2');
-  title.textContent = MapData.name(selected) || '(no words)';
-  sheet.appendChild(title);
-  if (selected.url) {
-    const a = document.createElement('a');
-    a.href = selected.url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = selected.url;
-    sheet.appendChild(a);
+  const words = box.el.querySelector('.text').getBoundingClientRect(), world = $('#world').getBoundingClientRect();
+  field.classList.toggle('wraps', editing.t.width != null);
+  field.style.left = (words.left - world.left) / view.s + 'px';
+  field.style.top = (words.top - world.top) / view.s + 'px';
+  field.style.width = words.width / view.s + (editing.t.width != null ? 0 : 12) + 'px';
+  field.style.height = words.height / view.s + 'px';
+}
+
+// Close enough to read what's typed, and above where the keyboard comes up.
+function bringToEdit(t) {
+  const rect = $('#map').getBoundingClientRect(), box = boxes.get(t);
+  const font = BASE * Headings.look(map, t).size;
+  const s = Math.min(CLOSEST, Math.max(view.s, 14 / font));
+  const x = view.x + (box.x + box.w / 2) * s, y = view.y + (box.y + box.h / 2) * s;
+  if (s === view.s && x > 20 && x < rect.width - 20 && y > 20 && y < rect.height * 0.4)
+    return;
+  view = { s, x: rect.width / 2 - (box.x + box.w / 2) * s, y: rect.height * 0.25 - (box.y + box.h / 2) * s };
+  applyView();
+  store.set('view', view);
+}
+
+// The text kept (Unity's FinishEdit): a new topic left empty, with nothing under it, goes.
+function finishEdit() {
+  if (!editing)
+    return;
+  const { t, chain } = editing;
+  editing = null;
+  const field = $('#edit');
+  field.hidden = true;
+  if (document.activeElement === field)
+    field.blur();
+  t.text = MapText.lines(field.value).join('\n').replace(/^\n+|\n+$/g, '');
+  if (chain && t.text.length === 0 && t.children.length === 0) {
+    const list = t.parent ? t.parent.children : map.roots;
+    if (list.includes(t))
+      list.splice(list.indexOf(t), 1);
+    selected = t.parent;
   }
-  if (selected.note) {
-    const note = document.createElement('div');
-    note.className = 'note';
-    note.textContent = selected.note;
-    sheet.appendChild(note);
+  if (!commit())
+    render();    // nothing changed: its words drawn again as they were
+  renderSheet();
+  renderBar();
+}
+
+// Enter: done - on a new topic, the next one under the same parent, unless it was left empty, which ends the list.
+function enter() {
+  if (!editing)
+    return;
+  const { t, chain } = editing;
+  const empty = $('#edit').value.trim().length === 0;
+  finishEdit();
+  if (chain && !empty)
+    add(t.parent, t);
+}
+
+// ---- The bar at the bottom and the sheet above it -------------------------------------------------
+
+function renderBar() {
+  const bar = $('#tools');
+  bar.textContent = '';
+  bar.hidden = !selected || !!choosing;
+  if (bar.hidden)
+    return;
+  const button = (label, action, on) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (on)
+      b.className = 'on';
+    b.addEventListener('pointerdown', (e) => e.preventDefault());    // the text being written in keeps the keyboard
+    b.addEventListener('click', action);
+    bar.appendChild(b);
+  };
+  if (editing) {
+    button('+ Child', () => {
+      const t = editing.t;
+      finishEdit();
+      if (MapData.byId(map).get(t.id) === t)
+        add(t, null);
+    });
+    button('+ Sibling', () => {
+      const t = editing.t;
+      finishEdit();
+      add(t.parent, t);
+    });
+    button('Done', finishEdit);
+    return;
+  }
+  button('+ Child', () => add(selected, null));
+  button('+ Sibling', () => add(selected.parent, selected));
+  button('Note', () => showSheet('note'), sheetMode === 'note');
+  button('Link', () => choose('link'));
+  button('Style', () => showSheet('style'), sheetMode === 'style');
+  button('More', () => showSheet('more'), sheetMode === 'more');
+}
+
+// A sheet shown, or hidden if it's the one showing.
+function showSheet(mode) {
+  flushTyping();
+  sheetMode = sheetMode === mode ? null : mode;
+  renderSheet();
+  renderBar();
+  keepInSight();
+}
+
+function renderSheet() {
+  const sheet = $('#sheet');
+  sheet.textContent = '';
+  const t = selected;
+  if (!t || !sheetMode || editing || choosing) {
+    sheet.hidden = true;
+    fitLimits();
+    return;
+  }
+  const heading = (words) => {
+    const h = document.createElement('h2');
+    h.textContent = words;
+    sheet.appendChild(h);
+  };
+  const row = () => {
+    const r = document.createElement('div');
+    r.className = 'row';
+    sheet.appendChild(r);
+    return r;
+  };
+  const button = (into, label, action, className) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (className)
+      b.className = className;
+    b.addEventListener('click', action);
+    into.appendChild(b);
+    return b;
+  };
+  heading(MapData.name(t) || '(no words)');
+
+  if (sheetMode === 'note') {
+    // its web link and note (Unity's Note tab), kept as they're typed - one undo step each time one's gone into
+    const url = App.textField('Web link', t.url ?? '', false, (value, first) => {
+      t.url = value.trim().length === 0 ? null : value.trim();
+      typed(first);
+    });
+    url.querySelector('input').type = 'url';
+    if (t.url) {
+      const open = document.createElement('a');
+      open.href = t.url;
+      open.target = '_blank';
+      open.rel = 'noopener';
+      open.textContent = 'Open';
+      open.className = 'open';
+      url.appendChild(open);
+    }
+    const note = App.textField('Note', t.note, true, (value, first) => {
+      t.note = value.replace(/\r\n/g, '\n');
+      typed(first);
+    });
+    note.querySelector('textarea').rows = 8;
+    sheet.append(url, note);
+  }
+
+  if (sheetMode === 'style') {
+    // HEADING STYLES AND COLOR ARE ITS FORMATTING (DESIGN_NOTES, "THE PHONE APP'S FIRST VERSION"): a style in place of
+    // its own look, each button drawn in its style's bold and italic; a color from the colors in use, each swatch as
+    // its card is drawn (Unity's Palette), or its branch's.
+    const styles = row();
+    styles.classList.add('wrap');
+    const shown = Headings.describe(map, t);
+    for (let style = 0; style <= map.headings.length; style++) {
+      const b = button(styles, Headings.name(style), () => {
+        Headings.apply(t, style);
+        commit();
+      }, shown === Headings.name(style) ? 'on' : '');
+      if (style > 0) {
+        b.style.fontWeight = map.headings[style - 1].bold ? 'bold' : 'normal';
+        b.style.fontStyle = map.headings[style - 1].italic ? 'italic' : 'normal';
+      }
+    }
+    const swatches = document.createElement('div');
+    swatches.className = 'swatches';
+    for (const color of palette()) {
+      const paint = Paint.for(color);
+      const b = button(swatches, '', () => {
+        t.color = color;
+        commit();
+      }, t.color && t.color.toLowerCase() === color.toLowerCase() ? 'swatch on' : 'swatch');
+      b.style.background = paint.card;
+      b.style.setProperty('--edge', paint.edge);
+      b.title = color;
+    }
+    sheet.appendChild(swatches);
+    button(row(), 'Its branch\'s', () => {
+      t.color = null;
+      commit();
+    }, t.color ? '' : 'on');
+  }
+
+  if (sheetMode === 'more') {
+    const first = row();
+    button(first, t.check == null ? 'Add a checkbox' : 'Remove the checkbox', () => {
+      t.check = t.check == null ? false : null;
+      commit();
+    });
+    button(first, 'Move to…', () => choose('move'));
+    const pictures = row();
+    button(pictures, 'Add picture…', () => $('#picture-file').click());
+    if (t.pictures.length)
+      button(pictures, t.pictures.length > 1 ? 'Remove pictures' : 'Remove picture', () => {
+        t.pictures = [];
+        commit();
+      });
+    const icons = row();
+    icons.classList.add('wrap', 'icons');
+    button(icons, 'None', () => {
+      t.icon = null;
+      commit();
+    }, t.icon == null ? 'on' : '');
+    for (const symbol of Choices.SYMBOLS)
+      button(icons, symbol, () => {
+        t.icon = symbol;
+        commit();
+      }, t.icon === symbol ? 'on' : '');
+    const byId = MapData.byId(map);
+    for (const link of t.links)
+      button(row(), 'Remove cross-link to ' + (byId.has(link.to ?? '') ? MapData.name(byId.get(link.to)) : '?'), () => {
+        t.links.splice(t.links.indexOf(link), 1);
+        commit();
+      });
+    button(row(), t.children.length ? 'Delete, with its branch' : 'Delete', () => remove(t), 'danger');
   }
   sheet.hidden = false;
-  sheet.scrollTop = 0;
+  fitLimits();
+}
+
+// Every color a topic has, once each, grays first, then by hue - like colors side by side (Unity's Palette).
+function palette() {
+  const seen = new Set(), colors = [];
+  for (const t of MapData.all(map)) {
+    if (!t.color || seen.has(t.color.toLowerCase()))
+      continue;
+    seen.add(t.color.toLowerCase());
+    const c = Paint.parse(t.color);
+    if (!c)
+      continue;
+    const [h, s, v] = Paint.hsv(c);
+    colors.push({ color: t.color, gray: s < 0.08, h, v });
+  }
+  colors.sort((a, b) => (a.gray ? 0 : 1) - (b.gray ? 0 : 1) || (a.gray ? 0 : a.h) - (b.gray ? 0 : b.h) || a.v - b.v);
+  return colors.map((c) => c.color);
+}
+
+// A note or web link typed into: kept after a pause, so the map isn't drawn again at every letter. One undo step for
+// each time a field is gone into.
+let typingTimer = 0, typingStep = false;
+function typed(first) {
+  typingStep = typingStep || first;
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(flushTyping, 500);
+}
+
+function flushTyping() {
+  if (typingTimer)
+    commit({ sheet: false });
+}
+
+// ---- Pictures added from the phone ----------------------------------------------------------------
+
+// A PHOTO SHRUNK BEFORE IT'S ADDED (his, 2026-12-25): a phone's photo is about 4000 by 3000 and several MB, slow to
+// send on a weak signal; 1600 on its longest side keeps it sharp at any size the map draws it, at about 300 KB. A
+// PNG stays a PNG (his art, its transparency kept), anything else becomes a JPEG; one already that small, PNG or
+// JPEG, goes as it is, and a GIF always does - a canvas would keep only its first frame.
+const LONGEST_PHOTO = 1600;
+
+async function addPicture(t, file) {
+  try {
+    const { bytes, ext, type, w, h } = await shrink(file);
+    if (bytes.length > 100 * 1024 * 1024)
+      throw new Error('it\'s over 100 MB, more than GitHub takes in one file');
+    // named by its contents, as Unity names one (MapImages.Add)
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const name = hash + ext, path = 'images/' + name;
+    if ('caches' in window)
+      await (await caches.open(PICTURES)).put(pictureKey({ path: 'mindmap/' + path, ref: null }), new Response(new Blob([bytes], { type })));
+    dims[name] = [w, h];
+    store.set('dims', dims);
+    if (!uploads.includes(path)) {
+      uploads.push(path);
+      store.set('uploads', uploads);
+    }
+    if (MapData.byId(map).get(t.id) !== t)
+      return;
+    t.pictures.push(MapData.picture({ file: path, scale: Math.fround(MapData.USUAL) }));
+    commit();
+  } catch (e) {
+    toast('Couldn\'t add the picture: ' + e.message);
+  }
+}
+
+async function shrink(file) {
+  const raw = new Uint8Array(await file.arrayBuffer());
+  const bitmap = await createImageBitmap(file);
+  const w = bitmap.width, h = bitmap.height;
+  if (file.type === 'image/gif')
+    return { bytes: raw, ext: '.gif', type: file.type, w, h };
+  const png = file.type === 'image/png';
+  if ((png || file.type === 'image/jpeg') && Math.max(w, h) <= LONGEST_PHOTO)
+    return { bytes: raw, ext: png ? '.png' : '.jpg', type: file.type, w, h };
+  const k = Math.min(1, LONGEST_PHOTO / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * k);
+  canvas.height = Math.round(h * k);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, png ? 'image/png' : 'image/jpeg', 0.9));
+  if (!blob)
+    throw new Error('the phone couldn\'t read it as a picture');
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: png ? '.png' : '.jpg', type: blob.type, w: canvas.width, h: canvas.height };
 }
 
 // ---- Finding ------------------------------------------------------------------------------------
@@ -536,8 +1141,21 @@ function goTo(t) {
 
 // ---- Getting the map ----------------------------------------------------------------------------
 
+// What it last heard from GitHub, and whether the phone has changes of its own.
+let news = '';
 function status(words) {
-  $('#status').textContent = words;
+  news = words;
+  showChanged();
+}
+
+function showChanged() {
+  $('#status').textContent = (news + (unsent() ? ' Changed on the phone, not sent yet.' : '')).trim();
+}
+
+// Whether the phone's map differs from the one fetched - by more than its saved time, which an undo back to it sets.
+function unsent() {
+  const unsaved = (file) => (file ?? '').replace(/^([^\n]*?)  <!-- saved=[^\n]*? -->/, '$1');
+  return text != null && unsaved(text) !== unsaved(based);
 }
 
 function load() {
@@ -551,7 +1169,11 @@ function load() {
   const byId = MapData.byId(map);
   selected = selected && byId.get(selected.id) || null;
   found = [];
+  editing = choosing = null;
+  $('#edit').hidden = true;
   render();
+  renderBar();
+  renderBanner();
   if (!view && map.roots.length) {
     view = { s: 0.8, x: 0, y: 0 };
     centerOn(map.roots[0]);
@@ -567,6 +1189,8 @@ function load() {
 let lastRefresh = 0;
 async function refresh() {
   lastRefresh = Date.now();
+  if (editing || choosing || typingTimer || document.activeElement?.closest('#sheet'))
+    return;    // not under a finger that's writing
   if (!GitHub.ready()) {
     status('Set the sync repo in Settings to get the map.');
     return;
@@ -586,9 +1210,17 @@ async function refresh() {
     const newList = list !== copies;
     copies = list;
     store.set('copies', copies);
+    // the phone's own changes wait for sending, which puts the two together; until then the latest waits too
+    if (unsent()) {
+      if (newList)
+        render();
+      status(`Checked ${App.when(fetched)}.`);
+      return;
+    }
     if (got !== text) {
-      text = got;
+      text = based = got;
       store.set('text', text);
+      store.set('based', based);
       load();
     } else if (newList)
       render();
@@ -619,6 +1251,39 @@ View.attach($('#map'), {
 });
 
 $('#refresh').addEventListener('click', refresh);
+$('#undo').addEventListener('click', undo);
+const edit = $('#edit');
+edit.addEventListener('input', mirror);
+// Enter, from a phone's keyboard or a computer's: done, or the next topic
+edit.addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
+    e.preventDefault();
+    enter();
+  }
+});
+edit.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    enter();
+  } else if (e.key === 'Escape')
+    finishEdit();
+});
+edit.addEventListener('blur', () => setTimeout(() => {
+  if (editing && document.activeElement !== edit)
+    finishEdit();    // the keyboard put away
+}));
+// While a topic's text is written in, a press on the map leaves it the keyboard: the tap that started writing - on
+// the card's edge, not its words - and a pan don't put it away. A tap elsewhere finishes it (tap).
+$('#map').addEventListener('mousedown', (e) => {
+  if (editing && !e.target.closest('#edit'))
+    e.preventDefault();
+});
+$('#picture-file').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file && selected)
+    addPicture(selected, file);
+});
 $('#open-settings').addEventListener('click', async () => {
   if (await GitHub.openSettings())
     refresh();
@@ -647,7 +1312,9 @@ window.addEventListener('resize', () => {
 });
 // pulled when it's come back to - not every glance, though
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Date.now() - lastRefresh > 20000)
+  if (document.visibilityState === 'hidden')
+    flushTyping();
+  else if (Date.now() - lastRefresh > 20000)
     refresh();
 });
 App.installable($('#install'));

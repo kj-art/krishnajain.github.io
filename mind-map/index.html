@@ -22,6 +22,7 @@
   <header class="bar">
     <h1>Mind Map</h1>
     <button id="install" title="Put it on the home screen" hidden>Install</button>
+    <button id="undo" title="Undo the last change">Undo</button>
     <button id="open-search" title="Find a topic">Find</button>
     <button id="refresh" title="Get the latest">Refresh</button>
     <button id="open-settings" title="Settings">Settings</button>
@@ -38,9 +39,13 @@
       <svg id="wires" width="1" height="1"></svg>
       <svg id="links" width="1" height="1"></svg>
       <div id="topics"></div>
+      <textarea id="edit" rows="1" hidden autocomplete="off" spellcheck="true"></textarea>
     </div>
+    <p id="choosing" class="banner" hidden></p>
   </div>
   <div id="sheet" hidden></div>
+  <nav id="tools" class="bar bottom" hidden></nav>
+  <input id="picture-file" type="file" accept="image/*" hidden>
 </section>
 
 <script src="../shared/app.js"></script>
