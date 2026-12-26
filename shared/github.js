@@ -38,17 +38,25 @@ const GitHub = {
       try {
         message = (await response.json()).message || message;
       } catch {}
-      throw new Error(`GitHub said: ${message}`);
+      const error = new Error(`GitHub said: ${message}`);
+      error.status = response.status;    // 409: the file changed since its sha was read
+      throw error;
     }
     return options.blob ? response.blob() : options.raw ? response.text() : response.json();
   },
 
-  // Text as a write's contents want it: its UTF-8 bytes in base64.
+  // Text as a write's contents want it: its UTF-8 bytes in base64 - or bytes given as they are, a picture's.
   base64(text) {
     let binary = '';
-    for (const byte of new TextEncoder().encode(text))
+    for (const byte of typeof text === 'string' ? new TextEncoder().encode(text) : text)
       binary += String.fromCharCode(byte);
     return btoa(binary);
+  },
+
+  // A file's text from GitHub's description of it, its contents in base64.
+  text(described) {
+    const binary = atob((described.content || '').replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
   },
 
   // The Settings dialog - made here, so each app's page needn't have it. Whether it was saved.

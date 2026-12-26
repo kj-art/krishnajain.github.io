@@ -7,7 +7,9 @@
 // EDITING as Unity edits, one topic at a time: a tap selects a topic and a bar at the bottom offers + Child,
 // + Sibling, Note, Link, Style and More; a tap on it again edits its text where it sits; dragging it moves its
 // branch; a new parent or a cross-link's end is tapped. Every change is kept on the phone at once, and Undo takes
-// it back. Sending comes next.
+// it back. SYNCING with no send button: a few seconds after a change the phone fetches the shared map, merges it
+// with its own as Unity does, and sends what it has that the shared one hasn't; a clash waits in a sheet to be
+// picked.
 const { $, toast } = App;
 const store = App.store('mm');
 
@@ -557,7 +559,7 @@ function select(t) {
     box.el.classList.toggle('found', x !== selected && found.includes(x));
   }
   // its note shows if it has one; the style sheet stays, to give one look to topic after topic
-  if (!t || sheetMode !== 'style')
+  if (sheetMode !== 'clashes' && (!t || sheetMode !== 'style'))
     sheetMode = t && (t.note || t.url) ? 'note' : null;
   renderSheet();
   renderBar();
@@ -603,6 +605,7 @@ function commit({ step = true, sheet = true } = {}) {
   if (sheet)
     renderSheet();
   showChanged();
+  sendSoon();
   return true;
 }
 
@@ -631,6 +634,7 @@ function undo() {
   renderSheet();
   renderBanner();
   showChanged();
+  sendSoon();
 }
 
 function newId() {
@@ -901,7 +905,13 @@ function renderSheet() {
   const sheet = $('#sheet');
   sheet.textContent = '';
   const t = selected;
-  if (!t || !sheetMode || editing || choosing) {
+  if (sheetMode === 'clashes' && clashes.length && !editing && !choosing) {
+    renderClashes(sheet);
+    sheet.hidden = false;
+    fitLimits();
+    return;
+  }
+  if (!t || !sheetMode || sheetMode === 'clashes' || editing || choosing) {
     sheet.hidden = true;
     fitLimits();
     return;
@@ -1139,7 +1149,7 @@ function goTo(t) {
   select(t);
 }
 
-// ---- Getting the map ----------------------------------------------------------------------------
+// ---- Getting the map, and sending it ------------------------------------------------------------
 
 // What it last heard from GitHub, and whether the phone has changes of its own.
 let news = '';
@@ -1149,7 +1159,10 @@ function status(words) {
 }
 
 function showChanged() {
-  $('#status').textContent = (news + (unsent() ? ' Changed on the phone, not sent yet.' : '')).trim();
+  $('#status').textContent = (news + (unsent() && !syncing ? ' Changed on the phone, not sent yet.' : '')).trim();
+  const button = $('#clashes');
+  button.hidden = clashes.length === 0;
+  button.textContent = `Changed in both places - pick (${clashes.length})`;
 }
 
 // Whether the phone's map differs from the one fetched - by more than its saved time, which an undo back to it sets.
@@ -1171,6 +1184,7 @@ function load() {
   found = [];
   editing = choosing = null;
   $('#edit').hidden = true;
+  clashes = loadClashes();
   render();
   renderBar();
   renderBanner();
@@ -1183,53 +1197,280 @@ function load() {
   view.s = Math.min(CLOSEST, Math.max(least, view.s));
   applyView();
   renderSheet();
+  showChanged();
   return true;
 }
 
-let lastRefresh = 0;
-async function refresh() {
-  lastRefresh = Date.now();
-  if (editing || choosing || typingTimer || document.activeElement?.closest('#sheet'))
-    return;    // not under a finger that's writing
+// SAVING HAS NO SEND BUTTON (DESIGN_NOTES, "HOW IT WORKS ON THE PHONE"): a few seconds after a change, a ROUND -
+// Unity's MapSync.Round, through GitHub's contents API in place of git:
+//   1. the shared map fetched: THEIRS;
+//   2. if it's changed since the phone last had it - BASED - the two merged (Merge, Unity's rules), clashes waiting
+//      to be picked and the phone's side kept until then;
+//   3. pictures added here sent first, so Unity never reads a map naming one that isn't there;
+//   4. the map sent, if the phone's has what theirs hasn't - with the sha it was read at, so a send in between,
+//      from Unity, is refused and the round goes again from 1. Sent, it's the new based.
+// A round waits while a topic's text, a note or a link is being written: the map changing under a finger.
+const AFTER = 4000;
+let roundTimer = 0, syncing = false, again = false, lastRound = 0;
+
+function sendSoon(wait = AFTER) {
+  clearTimeout(roundTimer);
+  roundTimer = setTimeout(round, wait);
+}
+
+function busy() {
+  return editing || choosing || typingTimer || document.activeElement?.closest('#sheet');
+}
+
+async function round() {
+  clearTimeout(roundTimer);
+  lastRound = Date.now();
   if (!GitHub.ready()) {
     status('Set the sync repo in Settings to get the map.');
     return;
   }
-  status(text ? 'Getting the latest…' : 'Getting the map…');
+  if (syncing) {
+    again = true;
+    return;
+  }
+  if (busy()) {
+    sendSoon();
+    return;
+  }
+  syncing = true;
+  status(unsent() ? 'Sending…' : text ? 'Getting the latest…' : 'Getting the map…');
   try {
-    const [got, list] = await Promise.all([
-      GitHub.call(PATH, { raw: true }),
-      GitHub.call('copies.txt', { raw: true, ref: 'phone-images' }).catch(() => copies),
-    ]);
-    if (got == null) {
-      status('There\'s no mind map in the sync repo yet (mindmap/Mind Map.md).');
-      return;
-    }
-    fetched = new Date().toISOString();
-    store.set('fetched', fetched);
-    const newList = list !== copies;
-    copies = list;
-    store.set('copies', copies);
-    // the phone's own changes wait for sending, which puts the two together; until then the latest waits too
-    if (unsent()) {
-      if (newList)
+    for (let tries = 0; ; tries++) {
+      const [there, list] = await Promise.all([
+        GitHub.call(PATH),
+        GitHub.call('copies.txt', { raw: true, ref: 'phone-images' }).catch(() => copies),
+      ]);
+      if (list !== copies) {
+        copies = list;
+        store.set('copies', copies);
         render();
-      status(`Checked ${App.when(fetched)}.`);
-      return;
-    }
-    if (got !== text) {
-      text = based = got;
-      store.set('text', text);
+        placeEdit();
+      }
+      let theirs = null;
+      if (there)
+        theirs = there.content || !there.size ? GitHub.text(there) : await GitHub.call(PATH, { raw: true });    // over 1 MB, GitHub sends no contents
+      fetched = new Date().toISOString();
+      store.set('fetched', fetched);
+      if (theirs == null && text == null) {
+        status('There\'s no mind map in the sync repo yet (mindmap/Mind Map.md).');
+        return;
+      }
+      if (busy()) {    // a finger started writing while it fetched: the next round
+        sendSoon();
+        return;
+      }
+      if (text == null) {    // first time on this phone: the shared map is the phone's
+        text = based = theirs;
+        store.set('text', text);
+        store.set('based', based);
+        load();
+      } else if (theirs != null && theirs !== based)
+        mergeIn(theirs);
+      if (theirs != null && text === theirs) {
+        based = theirs;
+        store.set('based', based);
+        status('Up to date, ' + App.when(fetched));
+        break;
+      }
+      await sendPictures();
+      const sending = text;
+      try {
+        await GitHub.call(PATH, {
+          method: 'PUT',
+          body: { message: 'Mind map from the phone', content: GitHub.base64(sending), branch: GitHub.branch(), ...(there ? { sha: there.sha } : {}) },
+        });
+      } catch (e) {
+        if ((e.status === 409 || e.status === 422) && tries < 3)
+          continue;    // Unity sent in between: its map, merged in, and sent again
+        throw e;
+      }
+      based = sending;
       store.set('based', based);
-      load();
-    } else if (newList)
-      render();
-    status('Up to date, ' + App.when(fetched));
+      status('Sent, ' + App.when(new Date().toISOString()));
+      break;
+    }
     tidyPictures(copyList()).catch(() => {});
   } catch (e) {
     const offline = !navigator.onLine || e instanceof TypeError;
-    status((text ? `The copy from ${App.when(fetched)}. ` : '') + (offline ? 'No signal.' : e.message));
+    status((text ? `The copy from ${App.when(fetched)}. ` : '') + (offline ? 'No signal - it sends when there is one.' : e.message));
+  } finally {
+    syncing = false;
+    showChanged();
+    if (again || (unsent() && Date.now() - lastRound > AFTER)) {
+      again = false;
+      sendSoon(0);
+    }
   }
+}
+
+// Theirs merged into the phone's map (Unity's MergeIn): the newer side's saved time kept; clashes added to those
+// waiting, a topic's newest replacing its older; the undo history starting over if the map changed - undoing past
+// this would take their changes out again.
+function mergeIn(theirsText) {
+  const ours = map, theirsMap = MapText.read(theirsText);
+  const basedMap = based != null ? MapText.read(based) : MapData.map();
+  const time = (iso) => { const t = Date.parse(iso ?? ''); return isNaN(t) ? -Infinity : t; };
+  const theirsNewer = time(theirsMap.saved) > time(ours.saved);
+  const merge = new Merge(basedMap, ours, theirsMap, theirsNewer);
+  merge.map.saved = theirsNewer ? theirsMap.saved : ours.saved;
+  if (merge.clashes.length > 0) {
+    clashes = clashes.filter((c) => !merge.clashes.some((n) => n.id === c.id)).concat(merge.clashes);
+    clashesTheirsNewer = theirsNewer;
+  }
+  const before = text;
+  map = merge.map;
+  text = MapText.write(map);
+  store.set('text', text);
+  for (const c of clashes)
+    c.ours = MapData.byId(map).get(c.id) ?? null;
+  saveClashes();
+  if (text !== before)
+    undoSteps.clear();
+  const id = selected?.id;
+  selected = id ? MapData.byId(map).get(id) ?? null : null;
+  render();
+  renderBar();
+  renderSheet();
+  if (merge.clashes.length > 0) {
+    sheetMode = 'clashes';
+    renderSheet();
+  }
+}
+
+// Pictures added here that the map uses, sent - a clash's other side counts as using one. One already there, as an
+// image added twice is, isn't sent again. Those no longer used are let go of.
+async function sendPictures() {
+  const used = new Set(MapData.used(map).concat(clashes.filter((c) => c.theirs).flatMap((c) => c.theirs.pictures.map((p) => p.file))));
+  const cache = 'caches' in window ? await caches.open(PICTURES) : null;
+  for (const file of [...uploads]) {
+    if (used.has(file)) {
+      const path = 'mindmap/' + file;
+      if (!(await GitHub.call(path))) {
+        const kept = cache && await cache.match(pictureKey({ path, ref: null }));
+        if (!kept)
+          throw new Error(`A picture added on the phone is missing from it (${file}) - remove it from its topic and add it again.`);
+        const bytes = new Uint8Array(await kept.arrayBuffer());
+        await GitHub.call(path, { method: 'PUT', body: { message: 'Picture from the phone', content: GitHub.base64(bytes), branch: GitHub.branch() } });
+      }
+    }
+    uploads = uploads.filter((u) => u !== file);
+    store.set('uploads', uploads);
+  }
+}
+
+// ---- Clashes ------------------------------------------------------------------------------------
+
+// A CLASH IS PICKED, NOT DECIDED FOR HIM (DESIGN_NOTES): the same part of the same topic changed in both places
+// while they were out of touch. Kept on the phone as Unity keeps its own (MapSync.SaveClashes): their side of each,
+// as a map of just those topics, each where it was; until it's picked the map keeps the phone's side.
+let clashes = [];
+let clashesTheirsNewer = false;
+
+function saveClashes() {
+  const theirs = MapData.map();
+  for (const c of clashes.filter((c) => c.theirs)) {
+    const copy = Merge.copy(c.theirs);
+    copy.at = MapData.spot(c.theirs);    // where it was on the map, its parent being kept by id
+    theirs.roots.push(copy);
+  }
+  store.set('clashes', {
+    theirsNewer: clashesTheirsNewer, theirs: MapText.write(theirs),
+    items: clashes.map((c) => ({ id: c.id, theirsGone: !c.theirs, theirsParent: c.theirsParent, parts: c.parts })),
+  });
+  showChanged();
+}
+
+function loadClashes() {
+  const kept = store.get('clashes', null);
+  if (!kept || !map)
+    return [];
+  clashesTheirsNewer = kept.theirsNewer;
+  const theirs = MapData.byId(MapText.read(kept.theirs)), ours = MapData.byId(map);
+  return kept.items.map((item) => ({
+    id: item.id, parts: item.parts, theirsParent: item.theirsParent,
+    theirs: item.theirsGone ? null : theirs.get(item.id) ?? null,
+    ours: ours.get(item.id) ?? null,
+  }));
+}
+
+// A clash picked (Unity's MapSync.Pick): Unity's side put in the map, or the phone's left as it is.
+function pick(clash, theirs) {
+  Merge.pick(map, clash, theirs);
+  clashes = clashes.filter((c) => c !== clash);
+  if (theirs) {
+    map.saved = now();
+    text = MapText.write(map);
+    store.set('text', text);
+    undoSteps.clear();
+    const id = selected?.id;
+    selected = id ? MapData.byId(map).get(id) ?? null : null;
+    render();
+    renderBar();
+    sendSoon();
+  }
+  saveClashes();
+  if (!clashes.length)
+    sheetMode = null;
+  renderSheet();
+}
+
+// The picker, as a sheet: a row a topic, In Unity beside On the phone, the newer colored; a tap keeps one.
+function renderClashes(sheet) {
+  const h = document.createElement('h2');
+  h.textContent = `Changed in both places - pick which to keep (${clashes.length})`;
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = 'Until then, the phone\'s stays.';
+  sheet.append(h, hint);
+  for (const c of clashes) {
+    const ours = MapData.byId(map).get(c.id) ?? null;
+    const name = document.createElement('div');
+    name.className = 'clash-name';
+    name.textContent = ours || c.theirs ? MapData.name(ours || c.theirs) : c.id;
+    const row = document.createElement('div');
+    row.className = 'row clash';
+    for (const [theirs, where, topic] of [[true, 'In Unity', c.theirs], [false, 'On the phone', ours]]) {
+      const b = document.createElement('button');
+      b.textContent = `${where}: ${describe(topic, c)}`;
+      if (theirs === clashesTheirsNewer)
+        b.classList.add('newer');
+      b.addEventListener('click', () => pick(c, theirs));
+      row.appendChild(b);
+    }
+    sheet.append(name, row);
+  }
+}
+
+// What one side has for the parts in question, short (Unity's Describe).
+function describe(t, c) {
+  if (!t)
+    return 'deleted';
+  const short = (s) => {
+    s = (s ?? '').replace(/\n/g, ' ').split('**').join('');
+    return s.length > 60 ? s.slice(0, 57) + '...' : s.length === 0 ? '(empty)' : s;
+  };
+  return c.parts.map((part) => {
+    switch (part) {
+      case 'text': return short(t.text);
+      case 'note': return 'note: ' + short(t.note);
+      case 'deleted': return 'changed: ' + short(t.text);
+      case 'checkbox': return t.check == null ? 'no checkbox' : t.check ? 'checked' : 'unchecked';
+      case 'icon': return 'icon ' + (t.icon ?? 'none');
+      case 'color': return 'color ' + (t.color ?? 'its branch\'s');
+      case 'link': return 'link ' + (t.url ?? 'none');
+      case 'style': return 'style ' + Headings.name(t.style);
+      case 'align': return 'aligned ' + t.align + ', ' + t.valign;
+      case 'width': return t.width == null ? 'fits its text' : 'width ' + Math.round(t.width);
+      case 'images': return t.pictures.length === 0 ? 'no pictures' : t.pictures.length === 1 ? 'a picture' : t.pictures.length + ' pictures';
+      case 'size': return 'text size ' + +t.size.toFixed(2);
+      default: return part + ' changed';
+    }
+  }).join('; ');
 }
 
 // ---- Starting -----------------------------------------------------------------------------------
@@ -1250,7 +1491,9 @@ View.attach($('#map'), {
   done: () => store.set('view', view),
 });
 
-$('#refresh').addEventListener('click', refresh);
+$('#refresh').addEventListener('click', () => round());
+$('#clashes').addEventListener('click', () => showSheet('clashes'));
+window.addEventListener('online', () => round());
 $('#undo').addEventListener('click', undo);
 const edit = $('#edit');
 edit.addEventListener('input', mirror);
@@ -1286,7 +1529,7 @@ $('#picture-file').addEventListener('change', (e) => {
 });
 $('#open-settings').addEventListener('click', async () => {
   if (await GitHub.openSettings())
-    refresh();
+    round();
 });
 $('#open-search').addEventListener('click', () => {
   $('#search').hidden = false;
@@ -1312,10 +1555,13 @@ window.addEventListener('resize', () => {
 });
 // pulled when it's come back to - not every glance, though
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden')
+  if (document.visibilityState === 'hidden') {
     flushTyping();
-  else if (Date.now() - lastRefresh > 20000)
-    refresh();
+    if (unsent())
+      round();    // sent before the phone puts it away, if it can be
+  }
+  else if (Date.now() - lastRound > 20000)
+    round();
 });
 App.installable($('#install'));
 
@@ -1324,8 +1570,8 @@ if (text)
 if (fetched && text)
   status(`The copy from ${App.when(fetched)}.`);
 if (GitHub.ready())
-  refresh();
+  round();
 else {
   status('Set the sync repo in Settings to get the map.');
-  GitHub.openSettings().then((saved) => saved && refresh());
+  GitHub.openSettings().then((saved) => saved && round());
 }
