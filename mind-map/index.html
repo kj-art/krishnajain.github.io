@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#262629">
+<meta name="robots" content="noindex">
+<title>Mind Map</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mind Map">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="../shared/app.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<section id="main" class="view">
+  <header class="bar">
+    <h1>Mind Map</h1>
+    <button id="install" title="Put it on the home screen" hidden>Install</button>
+    <button id="open-search" title="Find a topic">Find</button>
+    <button id="refresh" title="Get the latest">Refresh</button>
+    <button id="open-settings" title="Settings">Settings</button>
+  </header>
+  <div id="search" class="bar" hidden>
+    <input id="search-text" type="search" placeholder="Words in a topic or its note" autocomplete="off" enterkeyhint="search">
+    <span id="search-count"></span>
+    <button id="search-next" title="The next one">Next</button>
+    <button id="search-close" title="Close">&times;</button>
+  </div>
+  <p id="status" class="status"></p>
+  <div id="map">
+    <div id="world">
+      <svg id="wires" width="1" height="1"></svg>
+      <svg id="links" width="1" height="1"></svg>
+      <div id="topics"></div>
+    </div>
+  </div>
+  <div id="sheet" hidden></div>
+</section>
+
+<script src="../shared/app.js"></script>
+<script src="../shared/github.js"></script>
+<script src="../shared/view.js"></script>
+<script src="../shared/lines.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

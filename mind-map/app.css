@@ -1,0 +1,64 @@
+/* The mind map's own look; what every app has is shared/app.css. Drawn as Unity's Mind Map window draws it
+   (MindMapWindow.cs): its sizes - 12 for an ordinary topic's words, 8 and 5 round them, corners of 6 - and its
+   colors. What Unity draws the same size on the screen at every zoom - a line's width, a mark, an outline - is
+   divided by the zoom here, --s, since the whole world is scaled. */
+
+header.bar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header.bar button { padding: 8px 10px; }
+#search { padding-top: 8px; }
+#search[hidden] { display: none; }
+#search input { flex: 1; padding: 6px 8px; }
+#search-count { color: var(--dim); font-size: 14px; white-space: nowrap; }
+#status { margin: 4px 12px; }
+
+#map { position: relative; flex: 1; overflow: hidden; touch-action: none; background: #1c1c1c; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --s: 1; }
+#wires, #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+#wires path { fill: none; stroke-width: max(2px, calc(1.5px / var(--s))); }
+#links > path { fill: none; stroke: #b89eff; stroke-width: calc(2px / var(--s)); }    /* not the arrow's own, which is in the line's widths */
+#links > path.dashed { stroke-dasharray: calc(4px / var(--s)) calc(3px / var(--s)); }
+#links text { fill: #ccc; font-size: calc(10px / var(--s)); text-anchor: middle; dominant-baseline: middle; }
+
+/* A topic: its color, a lighter edge inside it, its portraits and words in a row and its illustrations under them */
+.topic { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 5px 8px; min-width: 30px;
+  border-radius: 6px; user-select: none; -webkit-user-select: none; font-size: 12px; line-height: 1.25; }
+.topic { box-shadow: inset 0 0 0 max(1px, calc(1px / var(--s))) var(--edge); }
+.topic.picked { box-shadow: inset 0 0 0 max(1px, calc(1px / var(--s))) var(--edge), 0 0 0 calc(2.5px / var(--s)) #408cff; }
+.topic.found { box-shadow: inset 0 0 0 max(1px, calc(1px / var(--s))) var(--edge), 0 0 0 calc(2.5px / var(--s)) #ffd91a; }
+.topic .row { display: flex; gap: 8px; align-self: stretch; align-items: flex-end; justify-content: flex-start; }
+.topic.center .row { justify-content: center; }
+.topic.right .row { justify-content: flex-end; }
+.topic.vcenter .row { align-items: center; }
+.topic.vtop .row { align-items: flex-start; }
+.topic .words { display: flex; align-items: center; gap: 4px; flex: none; }
+.topic .text { white-space: pre; min-height: 1.4em; display: flex; align-items: center; }    /* its lines, in the middle up and down */
+.topic .text > span { flex: 1 1 auto; }
+.topic.wraps .text { white-space: pre-wrap; overflow-wrap: break-word; flex: 1; }
+.topic.center .text { text-align: center; }
+.topic.right .text { text-align: right; }
+.topic img { display: block; object-fit: contain; flex: none; }
+.topic .tick { flex: none; width: 1em; height: 1em; background: #fff; border-radius: 2px; box-shadow: inset 0 0 0 max(1px, calc(1px / var(--s))) #212121;
+  color: #212121; font-size: inherit; line-height: 1em; text-align: center; }
+
+.mark { position: absolute; width: 14px; height: 14px; line-height: 14px; text-align: center; font-size: max(10px, calc(8px / var(--s))); pointer-events: none; }
+.mark.note { right: 0; top: 0; }
+.mark.url { left: 0; bottom: 0; }
+.fold { position: absolute; width: max(13px, calc(10px / var(--s))); height: max(13px, calc(10px / var(--s))); border-radius: 50%; background: #fff;
+  box-shadow: inset 0 0 0 1px #212121; color: #212121; font-size: max(10px, calc(8px / var(--s))); line-height: max(13px, calc(10px / var(--s)));
+  text-align: center; transform: translate(-50%, -50%); }
+.fold::after { content: ''; position: absolute; inset: calc(-12px / var(--s)); }    /* a finger's room round it */
+.fold.right { left: 100%; top: 50%; }
+.fold.left { left: 0; top: 50%; }
+.fold.down { left: 50%; top: 100%; }
+.fold.up { left: 50%; top: 0; }
+
+#map.far .text, #map.far .mark, #map.far .fold, #map.far .tick, #map.far #links text { visibility: hidden; }
+
+/* A note, read: from the bottom */
+#sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 45%; overflow-y: auto; background: var(--panel); border-radius: 12px 12px 0 0;
+  padding: 12px 14px; padding-bottom: max(12px, env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4); z-index: 5; }
+#sheet[hidden] { display: none; }
+#sheet h2 { margin: 0 0 6px; font-size: 16px; }
+#sheet .note { white-space: pre-wrap; overflow-wrap: break-word; font-size: 15px; }
+#sheet a { color: #8fb4ff; overflow-wrap: anywhere; }
+#sheet .none { color: var(--dim); }
