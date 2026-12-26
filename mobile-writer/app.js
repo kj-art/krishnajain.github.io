@@ -141,7 +141,31 @@ function show(view) {
   $('#editor').hidden = view !== 'editor';
 }
 
+// A SCENE UNITY HAS, WITH NOTHING ON THE PHONE IT HASN'T, LEAVES THE PHONE (his, 2026-12-25: "drop them once Unity
+// has them"): one this phone made, once Unity has brought it in (imported/) and it hasn't been changed here since it
+// was sent; one opened from Unity and not changed. The home list is what's in progress - not sent, sent and waiting,
+// changed since. Any scene in Unity opens again from "Open or start a scene", as Unity has it now - with a
+// connection: one dropped isn't kept for reading offline. Never the one that's open.
+// Changed on this phone since it was last sent, or since it came from Unity.
+const changedSince = (s) => (s.saved || '') > (s.sentAt || s.fetchedAt || '');
+
+function dropFinished() {
+  let dropped = false;
+  for (const s of Object.values(scenes)) {
+    const unityHasIt = states[s.id] === 'in' || (s.based && !states[s.id]);
+    if (unityHasIt && !changedSince(s) && s !== scene) {
+      delete scenes[s.id];
+      dropped = true;
+    }
+  }
+  if (dropped) {
+    saveScenes();
+    tidyMade();
+  }
+}
+
 function renderHome() {
+  dropFinished();
   const list = $('#scene-list');
   list.textContent = '';
   const all = Object.values(scenes).sort((a, b) => (b.saved || '').localeCompare(a.saved || ''));
@@ -161,9 +185,11 @@ function renderHome() {
     name.appendChild(small);
     const state = document.createElement('span');
     const s = states[scene.id];
-    state.className = 'state ' + (s || '');
+    // changed since it was sent is not sent - what's left of Unity's scenes here always is (dropFinished)
+    const shown = changedSince(scene) ? '' : s || '';
+    state.className = 'state ' + shown;
     // not "Draft", which reads as the dialogue editor's Rough draft level (his: '"not sent" is fine')
-    state.textContent = s === 'in' ? 'In Unity' : s === 'sent' ? 'Sent' : 'Not sent';
+    state.textContent = shown === 'in' ? 'In Unity' : shown === 'sent' ? 'Sent' : 'Not sent';
     const remove = document.createElement('button');
     remove.textContent = '×';
     remove.title = 'Delete from this phone';
