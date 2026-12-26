@@ -43,6 +43,13 @@ const Lines = {
     return `M${from.x},${from.y} C${a.x},${a.y} ${b.x},${b.y} ${to.x},${to.y}`;
   },
 
+  // A STRAIGHT LINE, as a note points at a card: from one card's middle to another's, drawn under the cards so only
+  // what's between them shows - as an SVG path. A mind map's cross-links use it, and a radial topic's wires to its
+  // children. Unity's MapView.Lines.Straight.
+  straightPath(from, to) {
+    return `M${from.x},${from.y} L${to.x},${to.y}`;
+  },
+
   // A dash pattern as SVG's stroke-dasharray.
   dashes(pattern) {
     return pattern.join(' ');

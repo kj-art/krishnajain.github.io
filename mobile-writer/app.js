@@ -615,11 +615,8 @@ function renderWires() {
       if (!target)
         continue;
       const a = size(note), b = size(target);
-      const line = document.createElementNS(NS, 'line');
-      line.setAttribute('x1', note.x + a.w / 2);
-      line.setAttribute('y1', note.y + a.h / 2);
-      line.setAttribute('x2', target.x + b.w / 2);
-      line.setAttribute('y2', target.y + b.h / 2);
+      const line = document.createElementNS(NS, 'path');
+      line.setAttribute('d', Lines.straightPath({ x: note.x + a.w / 2, y: note.y + a.h / 2 }, { x: target.x + b.w / 2, y: target.y + b.h / 2 }));
       line.classList.add('pointer');
       line.style.stroke = noteType(note).line;
       line.style.strokeDasharray = Lines.dashes(Lines.POINTER_DASH);    // Unity's own (shared/lines.js)

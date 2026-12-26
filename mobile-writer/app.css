@@ -32,7 +32,7 @@
 #wires path { fill: none; stroke-width: 2.5; }
 #wires path.hit { stroke: transparent; stroke-width: 22; }
 #wires path.chosen { stroke-width: 5; }
-#wires line.pointer { stroke-width: 2; }    /* its dashes: shared/lines.js, Unity's own */
+#wires .pointer { stroke-width: 2; }    /* its dashes: shared/lines.js, Unity's own */
 
 .card { position: absolute; border-radius: 6px; background: #2f2f34; border: 2px solid var(--line); overflow: visible; user-select: none; -webkit-user-select: none; }
 .card .head { height: 22px; padding: 2px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px 3px 0 0; }
