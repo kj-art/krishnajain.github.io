@@ -61,7 +61,8 @@ header.bar button { padding: 8px 10px; }
 .fold.down { left: 50%; top: 100%; }
 .fold.up { left: 50%; top: 0; }
 
-#map.far .text, #map.far .mark, #map.far .fold, #map.far .tick, #map.far #links text { visibility: hidden; }
+#map.far .mark, #map.far .fold, #map.far .tick { visibility: hidden; }    /* further out than 40%, the marks */
+.topic.small .text, #links g.small { visibility: hidden; }    /* words too small to read at the zoom, each by its own size */
 
 /* The sheet: a topic's note and web link, its style and color, and the rest */
 #sheet h2 { margin: 0 0 4px; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

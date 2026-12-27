@@ -15,7 +15,7 @@ const store = App.store('mm');
 
 const PATH = 'mindmap/Mind Map.md';
 const BASE = 12, PAD_X = 8, PAD_Y = 5, LEAST_WORDS = 40;    // Unity's, at zoom 1
-const READABLE = 0.4;    // further out, no words or marks (Unity's MapView.CardText.From)
+const READABLE = 0.4;    // further out, no marks, nor ordinary words - bigger ones later (Unity's MapView.CardText.From)
 const FARTHEST = 0.02, CLOSEST = 1.5;
 
 let text = store.get('text', null);          // the map's file as the phone has it, its changes in
@@ -330,6 +330,7 @@ function render() {
   const topics = $('#topics');
   topics.textContent = '';
   boxes = new Map();
+  sized.topics = [];
   if (!map)
     return;
   const bySource = copyList();
@@ -337,10 +338,12 @@ function render() {
     const el = topicElement(t, bySource);
     topics.appendChild(el);
     boxes.set(t, { el });
+    sized.topics.push({ el, scale: Headings.look(map, t).size });
     if (!folded.has(t.id))
       t.children.forEach(add);
   };
   map.roots.forEach(add);
+  readable(sized.topics);
   // each box its size from what's in it, centered on where its topic is
   for (const [t, box] of boxes) {
     box.w = box.el.offsetWidth;
@@ -368,10 +371,16 @@ function renderLines() {
   const picked = pickedWire();
   const labels = document.createElementNS(NS, 'g');
   wiresSeen = [];
+  sized.labels = [];
   // a label along its wire, each letter turned to it - drawn over the cross-links, under the topics
   const label = (words, size, points, from, to, color) => {
     const font = LABEL_SIZE * size;
     const glyphs = Lines.wireLabel(points, from, to, words, font, LABEL_GAP, (s) => measure(s, font), font * 1.25);
+    const group = document.createElementNS(NS, 'g');
+    if (glyphs.length) {
+      labels.appendChild(group);
+      sized.labels.push({ el: group, scale: size });
+    }
     for (const g of glyphs) {
       const letter = document.createElementNS(NS, 'text');
       letter.setAttribute('transform', `translate(${g.x},${g.y}) rotate(${g.angle})`);
@@ -379,7 +388,7 @@ function renderLines() {
       if (color)
         letter.style.fill = color;
       letter.textContent = g.text;
-      labels.appendChild(letter);
+      group.appendChild(letter);
     }
     return glyphs;
   };
@@ -428,6 +437,29 @@ function renderLines() {
       wiresSeen.push({ id: t.id, link: i, points, glyphs: label(link.label, link.size, points, fromBox, toBox, isPicked ? PICKED : null) });
     });
   links.appendChild(labels);
+  readable(sized.labels);
+}
+
+// WORDS TOO SMALL TO READ AREN'T SHOWN, EACH BY ITS OWN SIZE (his: "I have much larger text on the screen that seems
+// like it should disappear later than the rest"; Unity's MapView.CardText.Shown): a topic's words and a wire's label
+// go once their size against ordinary times the zoom is under 40% - ordinary at 40%, twice as big at 20%. Set as each
+// is drawn, then while zooming only those that cross it, so a pinch touches a few, not every topic.
+const sized = { topics: [], labels: [], at: null };
+function readable(list) {
+  const s = view ? view.s : 1;
+  sized.at = s;
+  for (const x of list)
+    x.el.classList.toggle('small', x.scale * s < READABLE);
+}
+
+function zoomed(s) {
+  const was = sized.at;
+  sized.at = s;
+  if (was == null || was === s)
+    return;
+  for (const x of sized.topics.concat(sized.labels))
+    if (x.scale * was < READABLE !== x.scale * s < READABLE)
+      x.el.classList.toggle('small', x.scale * s < READABLE);
 }
 
 // A LABEL ON A WIRE (DESIGN_NOTES, "A LABEL ON ANY WIRE"), as Unity draws it: 10 at size 1, the same on the map as
@@ -525,6 +557,7 @@ function applyView() {
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   world.style.setProperty('--s', view.s);
   $('#map').classList.toggle('far', view.s < READABLE);
+  zoomed(view.s);
 }
 
 function centerOn(t) {
