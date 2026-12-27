@@ -50,6 +50,7 @@ label > input, label > select, label > textarea { margin-top: 4px; color: var(--
 .shelved .strike { text-decoration: line-through; }
 .shelved::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--behind, #1c1c1c); opacity: 0.55;
   pointer-events: none; z-index: 1; }
+#wires path.shelved { opacity: 0.45; }    /* a wire out of one: toward the map behind as far as its veil, 1 - 0.55 */
 
 .big { margin: 8px; padding: 14px; font-size: 18px; margin-bottom: max(8px, env(safe-area-inset-bottom)); }
 

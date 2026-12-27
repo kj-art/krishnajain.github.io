@@ -66,7 +66,7 @@ async function refresh() {
 
 // Unity's quests and sequences, with this phone's new ones among them.
 function quests() {
-  const list = (story?.quests || []).map((q) => ({ id: q.id, name: q.name, sequences: (q.sequences || []).map((s) => ({ ...s })) }));
+  const list = (story?.quests || []).map((q) => ({ id: q.id, name: q.name, shelved: !!q.shelved, sequences: (q.sequences || []).map((s) => ({ ...s })) }));
   for (const q of made.quests)
     if (!list.some((x) => x.id === q.id))
       list.push({ id: q.id, name: q.name, sequences: [], made: true });
@@ -90,6 +90,21 @@ function tidyMade() {
   made.quests = made.quests.filter((q) => !inUnity.has(q.id) && made.sequences.some((s) => s.quest === q.id));
   store.set('made', made);
 }
+
+// SHELVED (the game repo's DESIGN_NOTES, "SHELVED - AN IDEA SET ASIDE, NOT DELETED"): set aside in Unity, kept - a card,
+// or a quest, sequence or scene with everything in it. Shown as Unity shows it, set only there: the game skips it.
+// A scene is shelved if it, its sequence or its quest is.
+function sceneShelved(id) {
+  for (const q of story?.quests || [])
+    for (const s of q.sequences || [])
+      for (const c of s.scenes || [])
+        if (c.id === id)
+          return !!(q.shelved || s.shelved || c.shelved);
+  return false;
+}
+
+// A card is shelved if it is, or its scene is - not the frame's Start and End, which are the scene's, not cards.
+const shelved = (card) => !!(card && card.kind !== 'start' && card.kind !== 'end' && (card.shelved || sceneShelved(scene.id)));
 
 function sequenceName(id) {
   const found = sequences().find((s) => s.sequence.id === id);
@@ -179,9 +194,15 @@ function renderHome() {
     const li = document.createElement('li');
     const name = document.createElement('span');
     name.className = 'name';
-    name.textContent = scene.name || '(no name)';
+    const title = document.createElement('span');
+    title.textContent = scene.name || '(no name)';
+    name.appendChild(title);
     const small = document.createElement('small');
     small.textContent = sequenceName(scene.sequence) + (scene.based || scene.sentAs ? ' - in Unity' : '');
+    if (sceneShelved(scene.id)) {
+      title.classList.add('struck');
+      small.textContent += ' - shelved';
+    }
     name.appendChild(small);
     const state = document.createElement('span');
     const s = states[scene.id];
@@ -237,7 +258,7 @@ async function sceneDialog(scene) {
     sequenceList.textContent = '';
     const quest = all.find((q) => q.id === questList.value);
     for (const sequence of quest?.sequences || [])
-      option(sequenceList, sequence.id, sequence.name + (sequence.made ? ' (new)' : ''));
+      option(sequenceList, sequence.id, sequence.name + (sequence.made ? ' (new)' : '') + (sequence.shelved ? ' (shelved)' : ''));
     option(sequenceList, 'new', 'New sequence');
     sequenceList.value = quest?.sequences.some((s) => s.id === pick) ? pick : quest?.sequences[0]?.id || 'new';
     fillScenes();
@@ -249,7 +270,7 @@ async function sceneDialog(scene) {
     const unity = sequence?.scenes || [];
     // picking one opens it - unless this is an open scene's own dialog, which can't become another
     for (const s of unity)
-      option(sceneList, s.id, s.name, !!scene);
+      option(sceneList, s.id, s.name + (s.shelved ? ' (shelved)' : ''), !!scene);
     for (const s of Object.values(scenes))
       if (sequence && s.sequence === sequence.id && s !== scene && !unity.some((u) => u.id === s.id))
         option(sceneList, s.id, s.name + ' (on this phone)', !!scene);
@@ -267,13 +288,13 @@ async function sceneDialog(scene) {
     $('#new-sequence-row').hidden = !newSequence;
     questName.required = newQuest;
     sequenceName.required = newSequence;
-    const taken = [...sceneList.options].some((o) => o.disabled && o.textContent.replace(/ \(on this phone\)$/, '').toLowerCase() === name.value.trim().toLowerCase());
+    const taken = [...sceneList.options].some((o) => o.disabled && o.textContent.replace(/ \((on this phone|shelved)\)$/, '').toLowerCase() === name.value.trim().toLowerCase());
     $('#scenes-there').textContent = taken ? 'There\'s already a scene with that name in this sequence.' : '';
   };
 
   questList.textContent = '';
   for (const quest of all)
-    option(questList, quest.id, quest.name + (quest.made ? ' (new)' : ''));
+    option(questList, quest.id, quest.name + (quest.made ? ' (new)' : '') + (quest.shelved ? ' (shelved)' : ''));
   option(questList, 'new', 'New quest');
   questName.value = sequenceName.value = '';
   name.value = scene?.name || '';
@@ -519,6 +540,7 @@ function optionsIn() {
 
 function render() {
   $('#scene-title').textContent = scene.name || '(no name)';
+  $('#scene-title').classList.toggle('struck', sceneShelved(scene.id));
   renderMap();
   renderSheet();
 }
@@ -548,6 +570,8 @@ function cardElement(card) {
   Object.assign(el.style, { left: card.x + 'px', top: card.y + 'px', width: w + 'px', height: h + 'px' });
   if (chosen?.card === card.id)
     el.classList.add('chosen');
+  if (shelved(card))
+    el.classList.add('shelved');    // its title struck and the card faded, as Unity draws it (shared/app.css)
   if (card.kind === 'start' || card.kind === 'end') {
     el.classList.add('frame');
     el.textContent = card.kind === 'start' ? 'Start' : (scene.outputs || 1) > 1 ? `End ${card.port + 1}` : 'End';
@@ -555,7 +579,7 @@ function cardElement(card) {
     // written in Unity: what it is and what it says, to wire around but not change
     el.classList.add('locked');
     const head = document.createElement('div');
-    head.className = 'head';
+    head.className = 'head strike';
     head.textContent = KINDS[card.kind] + (card.name ? ` - ${card.name}` : '');
     const body = document.createElement('div');
     body.className = 'body';
@@ -564,7 +588,7 @@ function cardElement(card) {
     el.append(head, body);
   } else if (card.kind !== 'hub') {
     const head = document.createElement('div');
-    head.className = 'head';
+    head.className = 'head strike';
     const body = document.createElement('div');
     body.className = 'body';
     body.textContent = card.text || '';
@@ -656,6 +680,12 @@ function renderWires() {
     const line = document.createElementNS(NS, 'path');
     line.setAttribute('d', d);
     line.style.stroke = portColor(source, wire.port) || 'var(--wire)';
+    // out of a shelved card (the Start, when the whole scene is): faded with it; into one from a card that plays:
+    // red, as the game drops the flow there - Unity's own
+    if (wire.from ? shelved(source) : sceneShelved(scene.id))
+      line.classList.add('shelved');
+    else if (wire.to && shelved(target))
+      line.style.stroke = 'var(--into-shelved)';
     if (chosen?.wire === index)
       line.classList.add('chosen');
     const hit = document.createElementNS(NS, 'path');
@@ -698,6 +728,13 @@ function renderSheet() {
     }, 'danger');
     sheet.appendChild(buttons);
     return;
+  }
+
+  if (shelved(card)) {
+    const why = document.createElement('p');
+    why.className = 'hint';
+    why.textContent = (card.shelved ? 'Shelved' : 'In a shelved scene') + ' - set aside in Unity, kept but skipped by the game. Taken off the shelf in Unity.';
+    sheet.appendChild(why);
   }
 
   if (card.locked) {

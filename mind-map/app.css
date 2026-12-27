@@ -20,7 +20,6 @@ header.bar button { padding: 8px 10px; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --s: 1; }
 #wires, #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 #wires path { fill: none; stroke-width: max(2px, calc(1.5px / var(--s))); }
-#wires path.shelved { opacity: 0.45; }    /* toward the map behind it as far as the shelved card's veil: 1 - 0.55 */
 #links > path { fill: none; stroke: #b89eff; stroke-width: calc(2px / var(--s)); }    /* not the arrow's own, which is in the line's widths */
 #links > path.dashed { stroke-dasharray: calc(4px / var(--s)) calc(3px / var(--s)); }
 #links text { fill: #ccc; font-size: calc(10px / var(--s)); text-anchor: middle; dominant-baseline: middle; }

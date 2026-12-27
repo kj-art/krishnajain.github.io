@@ -10,6 +10,7 @@
   --false: #f27366;
   --todo: #e0443a;
   --wire: #8a8a8a;
+  --into-shelved: #f24d40;    /* a wire from a card that plays into a shelved one: Unity's shelf red */
 }
 
 /* Home */
@@ -17,13 +18,14 @@
 #scene-list li { display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 8px; margin: 8px 0; padding: 10px 12px; }
 #scene-list .name { flex: 1; }
 #scene-list .name small { display: block; color: var(--dim); }
+.struck { text-decoration: line-through; }    /* a shelved scene's name - the small line under it says so in words */
 #scene-list .state { font-size: 12px; padding: 2px 6px; border-radius: 4px; background: #3a3a40; }
 #scene-list .state.sent { background: #2d4a73; }
 #scene-list .state.in { background: #2d5e3a; }
 
 /* The map */
 #map { position: relative; flex: 1; overflow: hidden; touch-action: none; background:
-  radial-gradient(circle, #2c2c30 1px, transparent 1px) 0 0 / 25px 25px, var(--bg); }
+  radial-gradient(circle, #2c2c30 1px, transparent 1px) 0 0 / 25px 25px, var(--bg); --behind: var(--bg); }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #wires { position: absolute; left: 0; top: 0; overflow: visible; }
 #wires path { fill: none; stroke-width: 2.5; }
@@ -58,5 +60,6 @@
 .port::after, .pin::after { content: ""; position: absolute; left: 8px; top: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--wire)); border: 2px solid #1e1e20; }
 .port.from::after { box-shadow: 0 0 0 3px #ffd27a; }
 .pin { pointer-events: none; }
+.shelved .port, .shelved .pin, .shelved .resize { z-index: 2; }    /* for working on it: over a shelved card's veil */
 
 #wiring { position: absolute; left: 8px; right: 8px; top: 64px; pointer-events: none; }
