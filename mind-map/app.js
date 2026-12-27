@@ -365,39 +365,140 @@ function renderLines() {
   links.innerHTML = '<defs><marker id="arrow" markerUnits="strokeWidth" markerWidth="6" markerHeight="6" refX="4.5" refY="2.5" orient="auto">'
     + '<path d="M0,0 L4.5,2.5 L0,5" fill="none" stroke="#b89eff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>';
   const center = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const picked = pickedWire();
+  const labels = document.createElementNS(NS, 'g');
+  wiresSeen = [];
+  // a label along its wire, each letter turned to it - drawn over the cross-links, under the topics
+  const label = (words, size, points, from, to, color) => {
+    const font = LABEL_SIZE * size;
+    const glyphs = Lines.wireLabel(points, from, to, words, font, LABEL_GAP, (s) => measure(s, font), font * 1.25);
+    for (const g of glyphs) {
+      const letter = document.createElementNS(NS, 'text');
+      letter.setAttribute('transform', `translate(${g.x},${g.y}) rotate(${g.angle})`);
+      letter.style.fontSize = font + 'px';
+      if (color)
+        letter.style.fill = color;
+      letter.textContent = g.text;
+      labels.appendChild(letter);
+    }
+    return glyphs;
+  };
   for (const [t, to] of boxes) {
     const from = t.parent && boxes.get(t.parent);
     if (!from)
       continue;
+    const isPicked = picked && picked.t === t && !picked.link;
+    if (isPicked) {
+      const under = document.createElementNS(NS, 'path');
+      under.setAttribute('d', Lines.omniPath(from, to));
+      under.classList.add('picked');
+      wires.appendChild(under);
+    }
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', Lines.omniPath(from, to));
     path.style.stroke = Paint.of(t).wire;
     if (MapData.isShelved(t))
       path.classList.add('shelved');    // to a shelved topic, faded as it is
     wires.appendChild(path);
+    const points = Lines.omniPoints(from, to);
+    wiresSeen.push({ id: t.id, link: -1, points, glyphs: label(t.wire, t.wireSize, points, from, to, isPicked ? PICKED : Paint.of(t).wire) });
   }
   const byId = MapData.byId(map);
   for (const [t, fromBox] of boxes)
-    for (const link of t.links) {
+    t.links.forEach((link, i) => {
       const target = byId.get(link.to ?? '');
       const toBox = target && boxes.get(target);
       if (!toBox)
-        continue;
+        return;
+      const isPicked = picked && picked.link === link;
       const start = Lines.edge(fromBox, center(toBox)), end = Lines.edge(toBox, center(fromBox));
       const path = document.createElementNS(NS, 'path');
       path.setAttribute('d', Lines.straightPath(start, end));
       path.setAttribute('marker-end', 'url(#arrow)');
+      if (isPicked) {
+        const under = document.createElementNS(NS, 'path');
+        under.setAttribute('d', Lines.straightPath(start, end));
+        under.classList.add('picked');
+        links.appendChild(under);
+      }
       if (!link.solid)
         path.classList.add('dashed');
       links.appendChild(path);
-      if (link.label) {
-        const label = document.createElementNS(NS, 'text');
-        label.setAttribute('x', (start.x + end.x) / 2);
-        label.setAttribute('y', (start.y + end.y) / 2);
-        label.textContent = link.label;
-        links.appendChild(label);
-      }
+      const points = [center(fromBox), center(toBox)];
+      wiresSeen.push({ id: t.id, link: i, points, glyphs: label(link.label, link.size, points, fromBox, toBox, isPicked ? PICKED : null) });
+    });
+  links.appendChild(labels);
+}
+
+// A LABEL ON A WIRE (DESIGN_NOTES, "A LABEL ON ANY WIRE"), as Unity draws it: 10 at size 1, the same on the map as
+// the topics' words are, a little off the wire. Its letters measured in the app's own font.
+const LABEL_SIZE = 10, LABEL_GAP = 3;
+const PICKED = '#408cff';
+let measurer = null;
+const measured = new Map();
+function measure(text, font) {
+  const key = font + '|' + text;
+  let width = measured.get(key);
+  if (width === undefined) {
+    if (!measurer) {
+      measurer = document.createElement('canvas').getContext('2d');
     }
+    measurer.font = `${font}px ${getComputedStyle(document.body).fontFamily}`;
+    width = measurer.measureText(text).width;
+    if (measured.size > 2000)
+      measured.clear();
+    measured.set(key, width);
+  }
+  return width;
+}
+
+// ---- A wire picked ------------------------------------------------------------------------------
+
+// A WIRE TAPPED (his: "it seems like something we should be able to do to all wires. labels, basically"): its label
+// and size in the sheet, as Unity's side panel has them - a branch line by its child topic, a cross-link by its topic
+// and which of its cross-links it is. By id, so it's still the same one after a sync or an undo, or gone.
+let wire = null;          // { id, link } - link -1 for a branch line
+let wiresSeen = [];       // each wire as drawn: { id, link, points, glyphs }
+
+function pickedWire() {
+  const t = wire && MapData.byId(map).get(wire.id);
+  if (!t || (wire.link < 0 ? !t.parent : !t.links[wire.link]))
+    return null;
+  return { t, link: wire.link < 0 ? null : t.links[wire.link] };
+}
+
+// The wire at a point on the screen: on a label's letters first, then the nearest line within reach of a finger.
+function wireAt(x, y) {
+  const rect = $('#map').getBoundingClientRect();
+  const p = { x: (x - rect.left - view.x) / view.s, y: (y - rect.top - view.y) / view.s };
+  const reach = 12 / view.s;
+  for (let i = wiresSeen.length - 1; i >= 0; i--)
+    if (Lines.onLabel(wiresSeen[i].glyphs, p, 6 / view.s))
+      return wiresSeen[i];
+  let best = null, nearest = reach;
+  for (const w of wiresSeen) {
+    const d = Lines.distance(w.points, p);
+    if (d <= nearest) {
+      nearest = d;
+      best = w;
+    }
+  }
+  return best;
+}
+
+function pickWire(w) {
+  flushTyping();
+  wire = w ? { id: w.id, link: w.link } : null;
+  if (w) {
+    selected = null;
+    for (const box of boxes.values())
+      box.el.classList.remove('picked');
+    sheetMode = 'wire';
+  } else if (sheetMode === 'wire')
+    sheetMode = null;
+  renderLines();
+  renderSheet();
+  renderBar();
 }
 
 // ---- The view -----------------------------------------------------------------------------------
@@ -489,6 +590,12 @@ function tap(g) {
     return;
   }
   const t = g.tick || g.note || g.topic || null;
+  const w = !t && wireAt(g.x0, g.y0);
+  if (w) {
+    finishEdit();
+    pickWire(w);
+    return;
+  }
   if (editing && editing.t === t && !g.tick)
     return;
   finishEdit();
@@ -541,6 +648,10 @@ function dragging(t) {
 function select(t) {
   flushTyping();
   selected = t;
+  if (wire) {
+    wire = null;
+    renderLines();
+  }
   for (const [x, box] of boxes) {
     box.el.classList.toggle('picked', x === selected);
     box.el.classList.toggle('found', x !== selected && found.includes(x));
@@ -910,7 +1021,13 @@ function renderSheet() {
     fitLimits();
     return;
   }
-  if (!t || !sheetMode || sheetMode === 'clashes' || editing || choosing) {
+  if (sheetMode === 'wire' && !editing && !choosing && pickedWire()) {
+    renderWireSheet(sheet);
+    sheet.hidden = false;
+    fitLimits();
+    return;
+  }
+  if (!t || !sheetMode || sheetMode === 'clashes' || sheetMode === 'wire' || editing || choosing) {
     sheet.hidden = true;
     fitLimits();
     return;
@@ -1043,6 +1160,81 @@ function renderSheet() {
   }
   sheet.hidden = false;
   fitLimits();
+}
+
+// A PICKED WIRE'S SHEET (Unity's side panel for a wire): its label, typed in, and its size - 1 ordinary, any size above 0;
+// for a cross-link, dashed or solid, and Remove; for a branch line, Detach (the child off its parent).
+function renderWireSheet(sheet) {
+  const { t, link } = pickedWire();
+  const byId = MapData.byId(map);
+  const h = document.createElement('h2');
+  h.textContent = link ? 'Cross-link' : 'Branch line';
+  const ends = document.createElement('p');
+  ends.className = 'ends';
+  const to = link ? byId.get(link.to ?? '') : t;
+  ends.textContent = `${MapData.name(link ? t : t.parent) || '(no words)'} → ${to ? MapData.name(to) || '(no words)' : '?'}`;
+  sheet.append(h, ends);
+  const words = App.textField('Label', link ? link.label ?? '' : t.wire, false, (value, first) => {
+    value = value.replace(/\n/g, ' ');
+    if (link)
+      link.label = value;
+    else
+      t.wire = value;
+    typed(first);
+  });
+  const sizeField = App.textField('Size', String(link ? link.size : t.wireSize), false, () => {});
+  const number = sizeField.querySelector('input');
+  Object.assign(number, { type: 'number', inputMode: 'decimal', step: 0.1 });
+  // kept when it's done with, as Unity's field is - not at each digit, "0." on the way to "0.8" being too small
+  number.addEventListener('change', () => {
+    // any size above nothing (his: "it's up to me how unwieldy I make the text"); 0 or less isn't a size, and it
+    // goes back to what it was
+    const value = parseFloat(number.value);
+    const size = Number.isFinite(value) && value > 0 ? value : link ? link.size : t.wireSize;
+    number.value = String(size);
+    if (link)
+      link.size = size;
+    else
+      t.wireSize = size;
+    commit({ sheet: false });
+  });
+  sheet.append(words, sizeField);
+  const row = () => {
+    const r = document.createElement('div');
+    r.className = 'row';
+    sheet.appendChild(r);
+    return r;
+  };
+  const button = (into, label, action, className) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (className)
+      b.className = className;
+    b.addEventListener('click', action);
+    into.appendChild(b);
+  };
+  if (link) {
+    const line = row();
+    button(line, 'Dashed', () => {
+      link.solid = false;
+      commit();
+    }, link.solid ? '' : 'on');
+    button(line, 'Solid', () => {
+      link.solid = true;
+      commit();
+    }, link.solid ? 'on' : '');
+    button(row(), 'Remove cross-link', () => {
+      t.links.splice(t.links.indexOf(link), 1);
+      wire = null;
+      sheetMode = null;
+      commit();
+    }, 'danger');
+  } else
+    button(row(), 'Detach', () => {
+      wire = null;
+      sheetMode = null;
+      detach(t);
+    });
 }
 
 // Every color a topic has, once each, grays first, then by hue - like colors side by side (Unity's Palette).

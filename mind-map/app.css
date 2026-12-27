@@ -22,7 +22,9 @@ header.bar button { padding: 8px 10px; }
 #wires path { fill: none; stroke-width: max(2px, calc(1.5px / var(--s))); }
 #links > path { fill: none; stroke: #b89eff; stroke-width: calc(2px / var(--s)); }    /* not the arrow's own, which is in the line's widths */
 #links > path.dashed { stroke-dasharray: calc(4px / var(--s)) calc(3px / var(--s)); }
-#links text { fill: #ccc; font-size: calc(10px / var(--s)); text-anchor: middle; dominant-baseline: middle; }
+#links text { fill: #ccc; text-anchor: middle; dominant-baseline: central; }    /* a wire's label: its size on the map, as Unity's */
+#wires path.picked, #links > path.picked { stroke: #408cff; stroke-width: max(4px, calc(5px / var(--s))); stroke-dasharray: none; opacity: 1; }
+#sheet .ends { margin: -4px 0 8px; opacity: 0.7; }
 
 /* A topic: its color, a lighter edge inside it, its portraits and words in a row and its illustrations under them */
 .topic { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 5px 8px; min-width: 30px;
