@@ -23,7 +23,7 @@ const MapData = {
   topic(fields) {
     return Object.assign({
       id: null, text: '', note: '', check: null, shelved: false, icon: null, color: null, size: 1, style: 0, width: null,
-      align: 'left', valign: 'bottom', url: null, at: { x: 0, y: 0 }, wire: '', wireSize: 1,
+      align: 'left', valign: 'bottom', url: null, at: { x: 0, y: 0 }, wire: '', wireSize: 1, wireColor: null, wireTextColor: null,
       parent: null, children: [], pictures: [], links: [],
     }, fields);
   },
@@ -33,7 +33,7 @@ const MapData = {
   },
 
   link(fields) {
-    return Object.assign({ to: null, label: '', size: 1, solid: false }, fields);
+    return Object.assign({ to: null, label: '', size: 1, color: null, textColor: null, solid: false }, fields);
   },
 
   heading(fields) {
@@ -322,6 +322,10 @@ const MapText = {
       meta.push('wire=' + MapText.quote(t.wire));
     if (Math.abs(t.wireSize - 1) > Math.fround(0.001))
       meta.push('wiresize=' + CSharp.num(t.wireSize));
+    if (t.wireColor)
+      meta.push('wirecolor=' + t.wireColor);
+    if (t.wireTextColor)
+      meta.push('wiretextcolor=' + t.wireTextColor);
     out.push(pad + first + '  <!-- ' + meta.join(' ') + ' -->\n');
 
     for (const line of lines.slice(1))
@@ -348,7 +352,8 @@ const MapText = {
       if (link.label)
         line += ' — ' + link.label.split('\n').join(' ');
       out.push(line + '  <!-- to=' + (link.to ?? '') + (link.solid ? ' solid' : '')
-        + (Math.abs(link.size - 1) > Math.fround(0.001) ? ' size=' + CSharp.num(link.size) : '') + ' -->\n');
+        + (Math.abs(link.size - 1) > Math.fround(0.001) ? ' size=' + CSharp.num(link.size) : '')
+        + (link.color ? ' color=' + link.color : '') + (link.textColor ? ' textcolor=' + link.textColor : '') + ' -->\n');
     }
     for (const child of t.children)
       MapText.writeTopic(out, child, depth + 1, byId);
@@ -455,7 +460,7 @@ const MapText = {
         t.note = (first ? '' : t.note + '\n') + (line.startsWith('> ') ? line.slice(2) : line.slice(1));
       } else if (line.startsWith('→ ')) {
         const { readable, meta } = MapText.split(line.slice(2));
-        const link = MapData.link({ to: MapText.get(meta, 'to'), solid: 'solid' in meta });
+        const link = MapData.link({ to: MapText.get(meta, 'to'), solid: 'solid' in meta, color: MapText.get(meta, 'color'), textColor: MapText.get(meta, 'textcolor') });
         if ('size' in meta)
           link.size = CSharp.float(meta.size, 1);
         t.links.push(link);
@@ -507,6 +512,8 @@ const MapText = {
     t.wire = MapText.get(meta, 'wire') ?? '';
     if ('wiresize' in meta)
       t.wireSize = CSharp.float(meta.wiresize, 1);
+    t.wireColor = MapText.get(meta, 'wirecolor');
+    t.wireTextColor = MapText.get(meta, 'wiretextcolor');
     if (readable.startsWith('[ ] ') || readable.startsWith('[x] ') || readable.startsWith('[X] ')) {
       t.check = readable[1] !== ' ';
       readable = readable.slice(4);
@@ -813,8 +820,9 @@ class Merge {
     return MapData.topic({
       id: t.id, text: t.text, note: t.note, check: t.check, shelved: t.shelved, icon: t.icon, color: t.color, size: t.size, style: t.style, width: t.width,
       align: t.align, valign: t.valign, url: t.url, at: { x: t.at.x, y: t.at.y }, wire: t.wire, wireSize: t.wireSize,
+      wireColor: t.wireColor, wireTextColor: t.wireTextColor,
       pictures: t.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })),
-      links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, solid: l.solid })),
+      links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, color: l.color, textColor: l.textColor, solid: l.solid })),
     });
   }
 
@@ -837,8 +845,9 @@ Merge.PARTS = [
   { name: 'align', get: (t) => t.align + ' ' + t.valign, copy: (to, from) => { to.align = from.align; to.valign = from.valign; } },
   { name: 'link', get: (t) => t.url ?? '', copy: (to, from) => { to.url = from.url; } },
   { name: 'wire label', get: (t) => (t.wire ?? '') + ' ' + CSharp.places(t.wireSize, 3), copy: (to, from) => { to.wire = from.wire; to.wireSize = from.wireSize; } },
+  { name: 'wire color', get: (t) => (t.wireColor ?? '') + ' ' + (t.wireTextColor ?? ''), copy: (to, from) => { to.wireColor = from.wireColor; to.wireTextColor = from.wireTextColor; } },
   { name: 'images', get: (t) => t.pictures.map((p) => (p.file ?? '') + ' ' + p.scale + ' ' + p.beside).join('|'),
     copy: (to, from) => { to.pictures = from.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })); } },
-  { name: 'cross-links', get: (t) => t.links.map((l) => (l.to ?? '') + ' ' + (l.label ?? '') + ' ' + l.solid + ' ' + CSharp.places(l.size, 3)).join('|'),
-    copy: (to, from) => { to.links = from.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, solid: l.solid })); } },
+  { name: 'cross-links', get: (t) => t.links.map((l) => (l.to ?? '') + ' ' + (l.label ?? '') + ' ' + l.solid + ' ' + CSharp.places(l.size, 3) + ' ' + (l.color ?? '') + ' ' + (l.textColor ?? '')).join('|'),
+    copy: (to, from) => { to.links = from.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, color: l.color, textColor: l.textColor, solid: l.solid })); } },
 ];

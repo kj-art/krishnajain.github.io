@@ -50,6 +50,25 @@ const Paint = {
     return Paint.NONE;
   },
 
+  // A WIRE'S OWN COLOR (Unity's LineColor and LabelColor): a wire's line and its label as they're drawn - each its
+  // own color if it has one, drawn as a branch line of that color is; otherwise a branch line its topic's, its label
+  // its line's. A cross-link's are null without one: the stylesheet's purple, and gray for its label.
+  line(t) {
+    return t.wireColor ? Paint.for(t.wireColor).wire : Paint.of(t).wire;
+  },
+
+  label(t) {
+    return t.wireTextColor ? Paint.for(t.wireTextColor).wire : Paint.line(t);
+  },
+
+  linkLine(link) {
+    return link.color ? Paint.for(link.color).wire : null;
+  },
+
+  linkLabel(link) {
+    return link.textColor ? Paint.for(link.textColor).wire : null;
+  },
+
   for(color) {
     const c = Paint.parse(color);
     if (!c)
@@ -367,6 +386,21 @@ function renderLines() {
   wires.textContent = '';
   links.innerHTML = '<defs><marker id="arrow" markerUnits="strokeWidth" markerWidth="6" markerHeight="6" refX="4.5" refY="2.5" orient="auto">'
     + '<path d="M0,0 L4.5,2.5 L0,5" fill="none" stroke="#b89eff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>';
+  // a cross-link of its own color has an arrow of that color: one marker for each color in use
+  const arrows = new Set();
+  const arrow = (color) => {
+    if (!color)
+      return 'arrow';
+    const id = 'arrow-' + color.replace(/[^0-9a-z]/gi, '');
+    if (!arrows.has(id)) {
+      arrows.add(id);
+      const marker = links.querySelector('#arrow').cloneNode(true);
+      marker.id = id;
+      marker.querySelector('path').setAttribute('stroke', color);
+      links.querySelector('defs').appendChild(marker);
+    }
+    return id;
+  };
   const center = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
   const picked = pickedWire();
   const labels = document.createElementNS(NS, 'g');
@@ -405,12 +439,12 @@ function renderLines() {
     }
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', Lines.omniPath(from, to));
-    path.style.stroke = Paint.of(t).wire;
+    path.style.stroke = Paint.line(t);
     if (MapData.isShelved(t))
       path.classList.add('shelved');    // to a shelved topic, faded as it is
     wires.appendChild(path);
     const points = Lines.omniPoints(from, to);
-    wiresSeen.push({ id: t.id, link: -1, points, glyphs: label(t.wire, t.wireSize, points, from, to, isPicked ? PICKED : Paint.of(t).wire) });
+    wiresSeen.push({ id: t.id, link: -1, points, glyphs: label(t.wire, t.wireSize, points, from, to, isPicked ? PICKED : Paint.label(t)) });
   }
   const byId = MapData.byId(map);
   for (const [t, fromBox] of boxes)
@@ -423,7 +457,10 @@ function renderLines() {
       const start = Lines.edge(fromBox, center(toBox)), end = Lines.edge(toBox, center(fromBox));
       const path = document.createElementNS(NS, 'path');
       path.setAttribute('d', Lines.straightPath(start, end));
-      path.setAttribute('marker-end', 'url(#arrow)');
+      const color = Paint.linkLine(link);
+      path.setAttribute('marker-end', `url(#${arrow(color)})`);
+      if (color)
+        path.style.stroke = color;
       if (isPicked) {
         const under = document.createElementNS(NS, 'path');
         under.setAttribute('d', Lines.straightPath(start, end));
@@ -434,7 +471,7 @@ function renderLines() {
         path.classList.add('dashed');
       links.appendChild(path);
       const points = [center(fromBox), center(toBox)];
-      wiresSeen.push({ id: t.id, link: i, points, glyphs: label(link.label, link.size, points, fromBox, toBox, isPicked ? PICKED : null) });
+      wiresSeen.push({ id: t.id, link: i, points, glyphs: label(link.label, link.size, points, fromBox, toBox, isPicked ? PICKED : Paint.linkLabel(link)) });
     });
   links.appendChild(labels);
   readable(sized.labels);
@@ -1128,23 +1165,7 @@ function renderSheet() {
         b.style.fontStyle = map.headings[style - 1].italic ? 'italic' : 'normal';
       }
     }
-    const swatches = document.createElement('div');
-    swatches.className = 'swatches';
-    for (const color of palette()) {
-      const paint = Paint.for(color);
-      const b = button(swatches, '', () => {
-        t.color = color;
-        commit();
-      }, t.color && t.color.toLowerCase() === color.toLowerCase() ? 'swatch on' : 'swatch');
-      b.style.background = paint.card;
-      b.style.setProperty('--edge', paint.edge);
-      b.title = color;
-    }
-    sheet.appendChild(swatches);
-    button(row(), 'Its branch\'s', () => {
-      t.color = null;
-      commit();
-    }, t.color ? '' : 'on');
+    colorChoices(sheet, null, t.color, (color) => (t.color = color), 'Its branch\'s');
   }
 
   if (sheetMode === 'more') {
@@ -1232,6 +1253,14 @@ function renderWireSheet(sheet) {
     commit({ sheet: false });
   });
   sheet.append(words, sizeField);
+  // A WIRE'S OWN COLOR, its line's and its label's, each Default until one's picked (Unity's wire panel)
+  if (link) {
+    colorChoices(sheet, 'Line color', link.color, (color) => (link.color = color), 'Default');
+    colorChoices(sheet, 'Label color', link.textColor, (color) => (link.textColor = color), 'Default');
+  } else {
+    colorChoices(sheet, 'Line color', t.wireColor, (color) => (t.wireColor = color), 'Default');
+    colorChoices(sheet, 'Label color', t.wireTextColor, (color) => (t.wireTextColor = color), 'Default');
+  }
   const row = () => {
     const r = document.createElement('div');
     r.className = 'row';
@@ -1270,18 +1299,67 @@ function renderWireSheet(sheet) {
     });
 }
 
-// Every color a topic has, once each, grays first, then by hue - like colors side by side (Unity's Palette).
+// A COLOR FROM THOSE IN USE (Unity's ColorRow): `caption` over it, each swatch as a card of that color is drawn, the
+// one it has ringed, then its default's button, `none` - for a topic's card, and a wire's line and its label.
+function colorChoices(sheet, caption, current, set, none) {
+  if (caption) {
+    const c = document.createElement('div');
+    c.className = 'caption';
+    c.textContent = caption;
+    sheet.appendChild(c);
+  }
+  const swatches = document.createElement('div');
+  swatches.className = 'swatches';
+  for (const color of palette()) {
+    const paint = Paint.for(color);
+    const b = document.createElement('button');
+    b.className = current && current.toLowerCase() === color.toLowerCase() ? 'swatch on' : 'swatch';
+    b.style.background = paint.card;
+    b.style.setProperty('--edge', paint.edge);
+    b.title = color;
+    b.addEventListener('click', () => {
+      set(color);
+      commit();
+    });
+    swatches.appendChild(b);
+  }
+  sheet.appendChild(swatches);
+  const r = document.createElement('div');
+  r.className = 'row';
+  const b = document.createElement('button');
+  b.textContent = none;
+  if (!current)
+    b.className = 'on';
+  b.addEventListener('click', () => {
+    set(null);
+    commit();
+  });
+  r.appendChild(b);
+  sheet.appendChild(r);
+}
+
+// Every color a topic, a wire or a label has, once each, grays first, then by hue - like colors side by side (Unity's
+// Palette).
 function palette() {
   const seen = new Set(), colors = [];
-  for (const t of MapData.all(map)) {
-    if (!t.color || seen.has(t.color.toLowerCase()))
-      continue;
-    seen.add(t.color.toLowerCase());
-    const c = Paint.parse(t.color);
+  const add = (color) => {
+    if (!color || seen.has(color.toLowerCase()))
+      return;
+    seen.add(color.toLowerCase());
+    const c = Paint.parse(color);
     if (!c)
-      continue;
+      return;
     const [h, s, v] = Paint.hsv(c);
-    colors.push({ color: t.color, gray: s < 0.08, h, v });
+    colors.push({ color, gray: s < 0.08, h, v });
+  };
+  for (const t of MapData.all(map)) {
+    add(t.color);
+    add(t.wireColor);
+    add(t.wireTextColor);
+    for (const link of t.links) {
+      add(link.color);
+      add(link.textColor);
+    }
   }
   colors.sort((a, b) => (a.gray ? 0 : 1) - (b.gray ? 0 : 1) || (a.gray ? 0 : a.h) - (b.gray ? 0 : b.h) || a.v - b.v);
   return colors.map((c) => c.color);

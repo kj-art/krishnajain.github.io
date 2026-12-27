@@ -74,6 +74,7 @@ header.bar button { padding: 8px 10px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .swatch { width: 36px; height: 36px; padding: 0; border: none; border-radius: 6px; box-shadow: inset 0 0 0 3px var(--edge); }
 .swatch.on { outline: 3px solid #fff; outline-offset: 2px; }
+#sheet .caption { margin: 12px 0 -4px; color: var(--dim); font-size: 14px; }    /* over a wire's swatches, as a field's label */
 
 /* A topic's text being written, over its words */
 #edit { position: absolute; z-index: 2; margin: 0; padding: 0; border: none; border-radius: 2px; resize: none; overflow: hidden;
