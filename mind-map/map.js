@@ -23,7 +23,7 @@ const MapData = {
   topic(fields) {
     return Object.assign({
       id: null, text: '', note: '', check: null, shelved: false, icon: null, color: null, size: 1, style: 0, width: null,
-      align: 'left', valign: 'bottom', url: null, at: { x: 0, y: 0 },
+      align: 'left', valign: 'bottom', url: null, at: { x: 0, y: 0 }, wire: '', wireSize: 1,
       parent: null, children: [], pictures: [], links: [],
     }, fields);
   },
@@ -33,7 +33,7 @@ const MapData = {
   },
 
   link(fields) {
-    return Object.assign({ to: null, label: '', solid: false }, fields);
+    return Object.assign({ to: null, label: '', size: 1, solid: false }, fields);
   },
 
   heading(fields) {
@@ -318,6 +318,10 @@ const MapText = {
       meta.push('icon=' + t.icon);
     if (t.shelved)
       meta.push('shelved');
+    if (t.wire)
+      meta.push('wire=' + MapText.quote(t.wire));
+    if (Math.abs(t.wireSize - 1) > Math.fround(0.001))
+      meta.push('wiresize=' + CSharp.num(t.wireSize));
     out.push(pad + first + '  <!-- ' + meta.join(' ') + ' -->\n');
 
     for (const line of lines.slice(1))
@@ -343,7 +347,8 @@ const MapText = {
       let line = inner + '→ ' + (target ? MapData.name(target) : '?');
       if (link.label)
         line += ' — ' + link.label.split('\n').join(' ');
-      out.push(line + '  <!-- to=' + (link.to ?? '') + (link.solid ? ' solid' : '') + ' -->\n');
+      out.push(line + '  <!-- to=' + (link.to ?? '') + (link.solid ? ' solid' : '')
+        + (Math.abs(link.size - 1) > Math.fround(0.001) ? ' size=' + CSharp.num(link.size) : '') + ' -->\n');
     }
     for (const child of t.children)
       MapText.writeTopic(out, child, depth + 1, byId);
@@ -451,6 +456,8 @@ const MapText = {
       } else if (line.startsWith('→ ')) {
         const { readable, meta } = MapText.split(line.slice(2));
         const link = MapData.link({ to: MapText.get(meta, 'to'), solid: 'solid' in meta });
+        if ('size' in meta)
+          link.size = CSharp.float(meta.size, 1);
         t.links.push(link);
         linkNames.push({ link, readable });
       } else if (line.startsWith('![')) {
@@ -497,6 +504,9 @@ const MapText = {
     t.valign = MapText.parse(MapText.get(meta, 'valign'), MapText.VALIGNS, 'bottom');
     if ('width' in meta)
       t.width = CSharp.float(meta.width, 0) > 0 ? CSharp.float(meta.width, 0) : null;
+    t.wire = MapText.get(meta, 'wire') ?? '';
+    if ('wiresize' in meta)
+      t.wireSize = CSharp.float(meta.wiresize, 1);
     if (readable.startsWith('[ ] ') || readable.startsWith('[x] ') || readable.startsWith('[X] ')) {
       t.check = readable[1] !== ' ';
       readable = readable.slice(4);
@@ -518,16 +528,43 @@ const MapText = {
   },
 
   // The words of a line, and what's in the comment at its end: "id=k3f9a2 at=420,-80 icon".
+  // parts apart by spaces, but a quoted value's spaces its own: wire="Dual unlock" (Unity's MapText.Split)
   split(line) {
     const meta = Object.create(null);
     const m = MapText.COMMENT.exec(line);
     if (!m)
       return { readable: line, meta };
-    for (const part of m[1].split(' ').filter((p) => p.length > 0)) {
-      const eq = part.indexOf('=');
-      meta[eq < 0 ? part : part.slice(0, eq)] = eq < 0 ? '' : part.slice(eq + 1);
+    const inside = m[1];
+    for (let i = 0; i < inside.length;) {
+      if (inside[i] === ' ') {
+        i++;
+        continue;
+      }
+      const start = i;
+      while (i < inside.length && inside[i] !== ' ' && inside[i] !== '=')
+        i++;
+      const key = inside.slice(start, i);
+      if (i >= inside.length || inside[i] !== '=') {
+        meta[key] = '';
+        continue;
+      }
+      i++;
+      let value = '';
+      if (i < inside.length && inside[i] === '"') {
+        for (i++; i < inside.length && inside[i] !== '"'; i++)
+          value += inside[i] === '\\' && i + 1 < inside.length ? inside[++i] : inside[i];
+        i++;    // the closing quote
+      } else
+        for (; i < inside.length && inside[i] !== ' '; i++)
+          value += inside[i];
+      meta[key] = value;
     }
     return { readable: line.slice(0, m.index), meta };
+  },
+
+  // A value with spaces in it, for the comment: quoted, its quotes and backslashes after a backslash. On one line.
+  quote(value) {
+    return '"' + value.split('\n').join(' ').split('\\').join('\\\\').split('"').join('\\"') + '"';
   },
 
   get(meta, key) {
@@ -775,9 +812,9 @@ class Merge {
   static copy(t) {
     return MapData.topic({
       id: t.id, text: t.text, note: t.note, check: t.check, shelved: t.shelved, icon: t.icon, color: t.color, size: t.size, style: t.style, width: t.width,
-      align: t.align, valign: t.valign, url: t.url, at: { x: t.at.x, y: t.at.y },
+      align: t.align, valign: t.valign, url: t.url, at: { x: t.at.x, y: t.at.y }, wire: t.wire, wireSize: t.wireSize,
       pictures: t.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })),
-      links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, solid: l.solid })),
+      links: t.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, solid: l.solid })),
     });
   }
 
@@ -799,8 +836,9 @@ Merge.PARTS = [
   { name: 'width', get: (t) => t.width == null ? '' : CSharp.places(t.width, 1), copy: (to, from) => { to.width = from.width; } },
   { name: 'align', get: (t) => t.align + ' ' + t.valign, copy: (to, from) => { to.align = from.align; to.valign = from.valign; } },
   { name: 'link', get: (t) => t.url ?? '', copy: (to, from) => { to.url = from.url; } },
+  { name: 'wire label', get: (t) => (t.wire ?? '') + ' ' + CSharp.places(t.wireSize, 3), copy: (to, from) => { to.wire = from.wire; to.wireSize = from.wireSize; } },
   { name: 'images', get: (t) => t.pictures.map((p) => (p.file ?? '') + ' ' + p.scale + ' ' + p.beside).join('|'),
     copy: (to, from) => { to.pictures = from.pictures.map((p) => MapData.picture({ file: p.file, scale: p.scale, beside: p.beside })); } },
-  { name: 'cross-links', get: (t) => t.links.map((l) => (l.to ?? '') + ' ' + (l.label ?? '') + ' ' + l.solid).join('|'),
-    copy: (to, from) => { to.links = from.links.map((l) => MapData.link({ to: l.to, label: l.label, solid: l.solid })); } },
+  { name: 'cross-links', get: (t) => t.links.map((l) => (l.to ?? '') + ' ' + (l.label ?? '') + ' ' + l.solid + ' ' + CSharp.places(l.size, 3)).join('|'),
+    copy: (to, from) => { to.links = from.links.map((l) => MapData.link({ to: l.to, label: l.label, size: l.size, solid: l.solid })); } },
 ];
