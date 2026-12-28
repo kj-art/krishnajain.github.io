@@ -438,8 +438,9 @@ function undo() {
 
 // ---- Cards: where they are, how big, their ports ---------------------------------------------------
 
-// The frame's Start and its Ends - one per way out of the scene - as cards: where they were put, or where the
-// dialogue editor would put them (FrameIn, FrameOut).
+// The frame's Start and its Ends - one per way out of the scene - as cards, where the dialogue editor puts them
+// (FrameIn, FrameOut): always just outside the cards across, the Start left of the leftmost and every End right
+// of the rightmost; down, level with the top card until moved, then at the height they were moved to.
 function frame(which, port = 0) {
   const z = sizes();
   const cards = scene.cards;
@@ -447,13 +448,13 @@ function frame(which, port = 0) {
   if (which === 'start')
     return {
       id: '@start', kind: 'start',
-      x: scene.startMoved ? scene.startX : (cards.length ? Math.min(...cards.map((c) => c.x)) : 0) - z.frameWidth - 2 * z.grid,
+      x: (cards.length ? Math.min(...cards.map((c) => c.x)) : 0) - z.frameWidth - 2 * z.grid,
       y: scene.startMoved ? scene.startY : top,
     };
   const moved = (scene.ends || []).find((e) => e.port === port);
   return {
     id: '@end' + port, kind: 'end', port,
-    x: moved ? moved.x : (cards.length ? Math.max(...cards.map((c) => c.x + size(c).w)) : 0) + 2 * z.grid,
+    x: (cards.length ? Math.max(...cards.map((c) => c.x + size(c).w)) : 0) + 2 * z.grid,
     y: moved ? moved.y : top + port * (z.frameHeight + z.grid),
   };
 }
@@ -1014,14 +1015,14 @@ function press(e) {
   return g;
 }
 
-// A card where it's dragged; the frame's Start and End stay where they're put from then on.
+// A card where it's dragged; the frame's Start and Ends only up or down - across, they keep to the edges.
 function moveCard(card, x, y, done) {
   if (card.kind === 'start') {
     scene.startMoved = true;
-    scene.startX = x;
+    scene.startX = frame('start').x;
     scene.startY = y;
   } else if (card.kind === 'end') {
-    scene.ends = (scene.ends || []).filter((e) => e.port !== card.port).concat([{ port: card.port, x, y }]);
+    scene.ends = (scene.ends || []).filter((e) => e.port !== card.port).concat([{ port: card.port, x: frame('end', card.port).x, y }]);
   } else {
     card.x = x;
     card.y = y;
@@ -1029,7 +1030,7 @@ function moveCard(card, x, y, done) {
   if (done)
     renderMap();
   else {
-    // only what moved, while it moves - the Start and End follow cards they haven't been moved away from
+    // only what moved, while it moves - the Start and Ends keep to the edges
     const el = document.querySelector(`.card[data-id="${card.id}"]`);
     el.style.left = x + 'px';
     el.style.top = y + 'px';
