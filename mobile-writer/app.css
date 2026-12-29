@@ -37,6 +37,7 @@
 .card .head { height: 22px; padding: 2px 6px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px 3px 0 0; }
 .card .body { padding: 4px 6px; font-size: 13px; overflow: hidden; white-space: pre-wrap; word-break: break-word; }
 .card .choice { border-top: 1px dashed #55555c; padding: 2px 6px; font-size: 12px; color: #ffd27a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .choice.missing { background: #f24d40; color: #fff; }    /* a beat card option with no choice text - an error, red as in Unity */
 .card.chosen { box-shadow: 0 0 0 3px var(--accent); }
 .card.target { box-shadow: 0 0 0 3px #ffd27a; }
 .card.line .head { background: var(--line); }

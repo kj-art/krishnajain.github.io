@@ -469,13 +469,18 @@ function item(id) {
   return scene.cards.find((c) => c.id === id);
 }
 
+// A choice's option that's a beat card - its choice text row along the bottom, as on a line.
+const CHOICE_ROW = 24;
+const beatOption = (card) => card.kind === 'beat' && options.has(card.id);
+
 function size(card) {
   const z = sizes();
   if (card.locked && card.w && card.h)
-    return { w: card.w, h: card.h };    // written in Unity: its size there
+    return { w: card.w, h: card.h + (beatOption(card) ? CHOICE_ROW : 0) };    // written in Unity: its size there
   switch (card.kind) {
     case 'line': return { w: z.width, h: options.has(card.id) ? z.optionHeight : z.lineHeight };
-    case 'condition': case 'beat': return { w: z.width, h: z.placeholderHeight };
+    case 'beat': return { w: z.width, h: z.placeholderHeight + (beatOption(card) ? CHOICE_ROW : 0) };
+    case 'condition': return { w: z.width, h: z.placeholderHeight };
     case 'note': return { w: card.width || z.width, h: card.height || z.noteHeight };
     case 'hub': return { w: z.hubSize, h: z.hubSize };
     default: return { w: z.frameWidth, h: z.frameHeight };
@@ -509,8 +514,9 @@ function portColor(card, port) {
   return port >= portCount(card) - 1 ? 'var(--false)' : PORT_CYCLE[port % PORT_CYCLE.length];
 }
 
-// The lines that are a choice's options - as the dialogue editor works it out: every line a hub's way out leads
-// to, or a way out with more than one wire, looking through conditions.
+// The lines and beat cards that are a choice's options - as the dialogue editor works it out: every one a hub's
+// way out leads to, or a way out with more than one wire, looking through conditions, switches, hubs and
+// instructions. A beat card is an option when the choice is an action, not words - with no choice text, an error.
 function optionsIn() {
   const kinds = Object.fromEntries(scene.cards.map((c) => [c.id, c.kind]));
   const wires = scene.wires.filter((w) => w.from && w.to);
@@ -518,9 +524,10 @@ function optionsIn() {
     if (!(to in kinds) || looked.has(to))
       return [];
     looked.add(to);
-    if (kinds[to] === 'line')
+    if (kinds[to] === 'line' || kinds[to] === 'beat')
       return [to];
-    return kinds[to] === 'condition' ? wires.filter((w) => w.from === to).flatMap((w) => offered(w.to, looked)) : [];
+    return ['condition', 'switch', 'hub', 'instruction'].includes(kinds[to])
+      ? wires.filter((w) => w.from === to).flatMap((w) => offered(w.to, looked)) : [];
   };
   const ports = new Map();
   for (const wire of wires) {
@@ -585,7 +592,7 @@ function cardElement(card) {
     const body = document.createElement('div');
     body.className = 'body';
     body.textContent = card.summary || '';
-    body.style.height = (h - 26) + 'px';
+    body.style.height = (h - 26 - (beatOption(card) ? CHOICE_ROW : 0)) + 'px';
     el.append(head, body);
   } else if (card.kind !== 'hub') {
     const head = document.createElement('div');
@@ -622,14 +629,16 @@ function cardElement(card) {
     }
     if (pointingFrom && item(pointingFrom)?.pointsAt?.includes(card.id))
       el.classList.add('target');
-    body.style.height = (h - 22 - (options.has(card.id) ? 24 : 0) - 4) + 'px';
+    body.style.height = (h - 22 - (options.has(card.id) ? CHOICE_ROW : 0) - 4) + 'px';
     el.append(head, body);
-    if (card.kind === 'line' && options.has(card.id)) {
-      const choice = document.createElement('div');
-      choice.className = 'choice';
-      choice.textContent = card.choice ? `[${card.choice}]` : '[choice text]';
-      el.appendChild(choice);
-    }
+  }
+  if ((card.kind === 'line' || card.kind === 'beat') && options.has(card.id)) {
+    const choice = document.createElement('div');
+    choice.className = 'choice';
+    choice.textContent = card.choice ? `[${card.choice}]` : '[choice text]';
+    if (card.kind === 'beat' && !(card.choice || '').trim())
+      choice.classList.add('missing');    // a beat card has no words to fall back on: red, as in Unity
+    el.appendChild(choice);
   }
   for (let port = 0; port < portCount(card); port++) {
     const dot = document.createElement('div');
@@ -746,6 +755,8 @@ function renderSheet() {
     says.textContent = card.summary || '';
     says.style.whiteSpace = 'pre-wrap';
     sheet.append(what, says);
+    if (beatOption(card))
+      sheet.appendChild(textField('Choice text - what the player picks', card, 'choice', false));
     for (let port = 0; port < portCount(card); port++)
       button(portCount(card) === 1 ? 'Wire from here' : `Wire way out ${port + 1}`, () => startWiring(card.id, port));
     sheet.appendChild(buttons);
@@ -809,7 +820,7 @@ function renderSheet() {
       sheet.appendChild(label);
     }
     sheet.appendChild(textField(prompt, card, 'text', true));
-    if (card.kind === 'line' && options.has(card.id))
+    if ((card.kind === 'line' || card.kind === 'beat') && options.has(card.id))
       sheet.appendChild(textField('Choice text - what the player picks', card, 'choice', false));
   }
 
@@ -1085,7 +1096,7 @@ function tap(g) {
 
 // ---- Sending ---------------------------------------------------------------------------------------
 
-// What Unity reads (MobileWriterData.cs, PhoneScene) - a choice text only on a line that's an option.
+// What Unity reads (MobileWriterData.cs, PhoneScene) - a choice text only on a line or beat card that's an option.
 function forUnity(s) {
   return {
     format: 1, id: s.id, name: s.name, description: s.description || '', sequence: s.sequence, saved: s.saved || new Date().toISOString(),    // last changed - which side is newer
