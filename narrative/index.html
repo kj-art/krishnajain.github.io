@@ -211,7 +211,7 @@
     <div class="hero-text">
       <div class="plaque-row"><span class="plaque magenta">Narrative scenes</span></div>
       <h1>Playable scenes from a branching ghost story</h1>
-      <p class="lede">Scenes I wrote for <i>Mitama-ji</i>, a ghost story anthology, built with a dialogue editor I made. Set the dependencies for the scene to get a scene responsive to previous decisions made in the story.</p>
+      <p class="lede">Scenes I wrote for <i>Mitama-ji</i>, a ghost story anthology. I designed the dialogue editor and directed its development, with AI writing the code. Choose what has already happened in the story, then play the scene to see how it responds.</p>
       <div class="buttons">
         <a class="btn primary" href="#scenes">See the scenes</a>
         <a class="btn secondary" href="#how">How they work</a>
@@ -255,7 +255,7 @@
       <div class="plaque-row"><span class="plaque magenta r"><span class="n">03</span><span class="dup">Scenes</span></span></div>
       <h2 class="section-title">Scenes</h2>
       <div id="scene-list"></div>
-      <p class="note">More scenes will appear here as they're finished. They run in a desktop browser.</p>
+      <p class="note">More scenes will appear here as they're finished. They run in your browser, on desktop or phone.</p>
     </div>
   </section>
 
@@ -263,7 +263,7 @@
 
 <footer>
   <div class="wrap">
-    <span>Krishna Ramos Jain · Technical Narrative Designer</span>
+    <span>Krishna Ramos Jain · Narrative Designer</span>
     <a href="/">Back to the portfolio</a>
   </div>
 </footer>
@@ -306,7 +306,7 @@
       el('div', {}, [el('span', { className: 'chip', textContent: num }), el('h3', { textContent: s.title })]),
     ]);
     const facts = el('dl', { className: 'facts' });
-    [['Runs on', 'Desktop browser · ' + s.size + ' download']].forEach(([k, v]) => {
+    [['Runs on', 'Desktop or phone browser · ' + s.size + ' download']].forEach(([k, v]) => {
       if (v) facts.append(el('dt', { textContent: k }), el('dd', { textContent: v }));
     });
     const notes = s.notes && s.notes.length ? [el('section', { className: 'notes' }, [
