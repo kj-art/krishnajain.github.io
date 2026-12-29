@@ -713,6 +713,56 @@ function dragging(t) {
     drop() {
       commit();
     },
+    // a second finger came down: a pinch now, not a move - back where it was (View.attach)
+    cancel() {
+      if (!start)
+        return;
+      t.at = { x: start.x, y: start.y };
+      render();
+    },
+  };
+}
+
+// A PINCH RESIZES THE SELECTED CARD (his, 2026-12-29: "right now, pinching with two fingers zooms. how about if
+// there is one card selected, it sizes the card instead of zooming?" - anywhere on the screen, not only on the card:
+// "there's too little real estate to navigate pinches starting on the card. I think it's easy enough to deselect a
+// card before zooming"). Its text and its pictures together, by how far the fingers spread or close, and a width set
+// in Unity with them: drawn scaled while they move, its sizes set when they lift - rounded, the text to a 20th, a
+// picture to a hundredth as Unity's Bigger rounds it, the width to a pixel. A picture's limits, a quarter of the
+// usual to double, are how far the whole card goes, and the text stays above nothing. Off its heading style first,
+// keeping its look as its own, as Unity's Bigger does. One undo step.
+function resizing(t) {
+  finishEdit();
+  const box = boxes.get(t);
+  const size0 = Headings.look(map, t).size, scales0 = t.pictures.map((p) => p.scale), width0 = t.width;
+  let least = 0.05 / size0, most = Infinity;
+  for (const s of scales0) {
+    least = Math.max(least, MapData.LEAST / s);
+    most = Math.min(most, MapData.MOST / s);
+  }
+  most = Math.max(most, least);
+  let k = 1;
+  return {
+    scale(by) {
+      k = Math.min(most, Math.max(least, by));
+      if (box)
+        box.el.style.transform = `scale(${k})`;
+    },
+    done() {
+      if (box)
+        box.el.style.transform = '';
+      if (Math.abs(k - 1) < 0.03)
+        return;    // fingers that only settled: nothing changes
+      const size = Math.max(0.05, Math.round(size0 * k * 20) / 20);
+      const scales = scales0.map((s) => Math.min(MapData.MOST, Math.max(MapData.LEAST, Math.round(s * k * 100) / 100)));
+      Headings.detach(map, t);
+      t.size = Math.fround(size);
+      t.pictures.forEach((p, i) => (p.scale = Math.fround(scales[i])));
+      if (width0 != null)
+        t.width = Math.fround(Math.round(width0 * k));
+      if (!commit())
+        render();
+    },
   };
 }
 
@@ -1833,6 +1883,7 @@ View.attach($('#map'), {
   max: CLOSEST,
   press,
   tap,
+  pinch: () => (selected && !choosing && boxes.has(selected) ? resizing(selected) : null),    // with a card selected, it's resized
   done: () => store.set('view', view),
 });
 
