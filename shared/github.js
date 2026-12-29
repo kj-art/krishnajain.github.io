@@ -14,14 +14,37 @@ const GitHub = {
   // A file or folder (null if there isn't one), or a write. options:
   //   raw: the file's text, not GitHub's description of it;
   //   blob: the file's bytes, a Blob - an image; over 1 MB, the only way GitHub sends a file's contents;
-  //   ref: another branch than the settings' to read from (the mind map's phone-images);
+  //   ref: another branch than the settings' to read from (the mind map's phone-images), or a commit's sha - the
+  //        file as it was there;
   //   method and body: a write (PUT, with the file's contents in base64 and its sha if it's there already).
   async call(path, options = {}) {
+    const url = `contents/${path.split('/').map(encodeURIComponent).join('/')}`;   // a scene id has a # in it
+    return GitHub.request(options.method ? url : `${url}?ref=${encodeURIComponent(options.ref || GitHub.branch())}`, options);
+  },
+
+  // THE BRANCH'S NEWEST COMMIT, its sha - null if there's no branch. Read before a file, so the file can be read as
+  // it is at that commit, and the commit checked against one already had (compare).
+  async head() {
+    const ref = await GitHub.request(`git/ref/heads/${GitHub.branch().split('/').map(encodeURIComponent).join('/')}`);
+    return ref?.object?.sha ?? null;
+  },
+
+  // A GITHUB COPY OLDER THAN THE ONE ALREADY HAD (his, 2026-12-28: "I'm pretty sure it's not holding everything I
+  // write"): right after a write, GitHub can still give the branch as it was before it, and a map merged with that
+  // takes the newer one's changes out again. Where commit `to` stands against `from`: 'ahead' (newer - it has all
+  // of from), 'behind' (older - from has all of it), 'identical', 'diverged'; null if GitHub doesn't know one of
+  // them, as it can for a commit just made. One commit listed, not all since.
+  async compare(from, to) {
+    const result = await GitHub.request(`compare/${from}...${to}?per_page=1`);
+    return result?.status ?? null;
+  },
+
+  // The repo's API at `path` (contents/..., git/ref/..., compare/...): its answer, null if there's nothing there.
+  async request(path, options = {}) {
     const s = GitHub.settings;
     if (!GitHub.ready())
       throw new Error('Set the repo and token in Settings first.');
-    const url = `https://api.github.com/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;   // a scene id has a # in it
-    const response = await fetch(options.method ? url : `${url}?ref=${encodeURIComponent(options.ref || GitHub.branch())}`, {
+    const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(s.owner)}/${encodeURIComponent(s.repo)}/${path}`, {
       method: options.method || 'GET',
       cache: 'no-store',
       headers: {

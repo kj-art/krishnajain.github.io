@@ -20,6 +20,7 @@ const FARTHEST = 0.02, CLOSEST = 1.5;
 
 let text = store.get('text', null);          // the map's file as the phone has it, its changes in
 let based = store.get('based', text);        // as last fetched - what it was before the phone's changes
+let basedCommit = store.get('basedCommit', null);    // the commit it was at (GitHub.compare: never merged with an older)
 let fetched = store.get('fetched', null);    // when
 let copies = store.get('copies', null);      // the phone-images branch's copies.txt
 let dims = store.get('dims', {});            // a picture source's width and height, so it lays out before it loads
@@ -1522,9 +1523,21 @@ function load() {
 //   3. pictures added here sent first, so Unity never reads a map naming one that isn't there;
 //   4. the map sent, if the phone's has what theirs hasn't - with the sha it was read at, so a send in between,
 //      from Unity, is refused and the round goes again from 1. Sent, it's the new based.
+// THEIRS IS READ AT THE BRANCH'S NEWEST COMMIT, AND NEVER AN OLDER ONE THAN BASED'S (his, 2026-12-28: "I'm pretty
+// sure it's not holding everything I write"): right after the phone sent, GitHub gave the map as it was before the
+// send, and merged, the paragraph just written looked taken out in Unity - so it went. Now the commit comes first,
+// and one older than the phone's last is waited out, a few seconds at a time; the map's file is read as it is at
+// that commit. Nothing new since based, and nothing to send: the map isn't downloaded at all.
 // A round waits while a topic's text, a note or a link is being written: the map changing under a finger.
-const AFTER = 4000;
-let roundTimer = 0, syncing = false, again = false, lastRound = 0;
+const AFTER = 4000, CATCH_UP = 3000, CATCH_UPS = 10;
+let roundTimer = 0, syncing = false, again = false, lastRound = 0, waited = 0;
+
+function setBased(file, commit) {
+  based = file;
+  basedCommit = commit;
+  store.set('based', based);
+  store.set('basedCommit', basedCommit);
+}
 
 function sendSoon(wait = AFTER) {
   clearTimeout(roundTimer);
@@ -1554,8 +1567,8 @@ async function round() {
   status(unsent() ? 'Sending…' : text ? 'Getting the latest…' : 'Getting the map…');
   try {
     for (let tries = 0; ; tries++) {
-      const [there, list] = await Promise.all([
-        GitHub.call(PATH),
+      const [head, list] = await Promise.all([
+        GitHub.head(),
         GitHub.call('copies.txt', { raw: true, ref: 'phone-images' }).catch(() => copies),
       ]);
       if (list !== copies) {
@@ -1564,11 +1577,31 @@ async function round() {
         render();
         placeEdit();
       }
-      let theirs = null;
-      if (there)
-        theirs = there.content || !there.size ? GitHub.text(there) : await GitHub.call(PATH, { raw: true });    // over 1 MB, GitHub sends no contents
+      if (head && basedCommit && head !== basedCommit && text != null) {
+        const order = await GitHub.compare(basedCommit, head);
+        if (order === 'behind' || order === null) {    // older than the phone's, or GitHub doesn't know its yet
+          if (++waited <= CATCH_UPS) {
+            status('Waiting for GitHub to catch up…');
+            sendSoon(CATCH_UP);
+            return;
+          }
+          waited = 0;
+          if (order === 'behind')
+            throw new Error('GitHub keeps giving an older map than the phone has - tap Refresh to try again.');
+          // never known: the phone's last commit isn't in the repo's history any more - merged as before
+        }
+      }
+      waited = 0;
       fetched = new Date().toISOString();
       store.set('fetched', fetched);
+      if (head && head === basedCommit && text != null && !unsent()) {    // nothing new, nothing to send
+        status('Up to date, ' + App.when(fetched));
+        break;
+      }
+      const there = head ? await GitHub.call(PATH, { ref: head }) : null;
+      let theirs = null;
+      if (there)
+        theirs = there.content || !there.size ? GitHub.text(there) : await GitHub.call(PATH, { raw: true, ref: head });    // over 1 MB, GitHub sends no contents
       if (theirs == null && text == null) {
         status('There\'s no mind map in the sync repo yet (mindmap/Mind Map.md).');
         return;
@@ -1578,22 +1611,22 @@ async function round() {
         return;
       }
       if (text == null) {    // first time on this phone: the shared map is the phone's
-        text = based = theirs;
+        text = theirs;
         store.set('text', text);
-        store.set('based', based);
+        setBased(theirs, head);
         load();
       } else if (theirs != null && theirs !== based)
         mergeIn(theirs);
       if (theirs != null && text === theirs) {
-        based = theirs;
-        store.set('based', based);
+        setBased(theirs, head);
         status('Up to date, ' + App.when(fetched));
         break;
       }
       await sendPictures();
       const sending = text;
+      let sent;
       try {
-        await GitHub.call(PATH, {
+        sent = await GitHub.call(PATH, {
           method: 'PUT',
           body: { message: 'Mind map from the phone', content: GitHub.base64(sending), branch: GitHub.branch(), ...(there ? { sha: there.sha } : {}) },
         });
@@ -1602,8 +1635,7 @@ async function round() {
           continue;    // Unity sent in between: its map, merged in, and sent again
         throw e;
       }
-      based = sending;
-      store.set('based', based);
+      setBased(sending, sent?.commit?.sha ?? null);
       status('Sent, ' + App.when(new Date().toISOString()));
       break;
     }
