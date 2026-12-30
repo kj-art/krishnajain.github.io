@@ -509,6 +509,8 @@ const KINDS = {
 
 const PORT_CYCLE = ['var(--true)', '#73a6ff', '#b885ff', '#4dd1c7', '#ff80c7'];
 function portColor(card, port) {
+  if (card.kind === 'hub')
+    return port > 0 ? 'var(--false)' : null;    // a timed hub's second way out: time's up
   if (card.kind !== 'condition' && card.kind !== 'switch')
     return null;
   return port >= portCount(card) - 1 ? 'var(--false)' : PORT_CYCLE[port % PORT_CYCLE.length];
@@ -517,6 +519,7 @@ function portColor(card, port) {
 // The lines and beat cards that are a choice's options - as the dialogue editor works it out: every one a hub's
 // way out leads to, or a way out with more than one wire, looking through conditions, switches, hubs and
 // instructions. A beat card is an option when the choice is an action, not words - with no choice text, an error.
+// A timed hub's second way out (time's up) is not part of its choice.
 function optionsIn() {
   const kinds = Object.fromEntries(scene.cards.map((c) => [c.id, c.kind]));
   const wires = scene.wires.filter((w) => w.from && w.to);
@@ -527,7 +530,7 @@ function optionsIn() {
     if (kinds[to] === 'line' || kinds[to] === 'beat')
       return [to];
     return ['condition', 'switch', 'hub', 'instruction'].includes(kinds[to])
-      ? wires.filter((w) => w.from === to).flatMap((w) => offered(w.to, looked)) : [];
+      ? wires.filter((w) => w.from === to && (kinds[to] !== 'hub' || !w.port)).flatMap((w) => offered(w.to, looked)) : [];
   };
   const ports = new Map();
   for (const wire of wires) {
@@ -538,7 +541,7 @@ function optionsIn() {
   }
   const found = new Set();
   for (const port of ports.values())
-    if (kinds[port[0].from] === 'hub' || port.length > 1)
+    if ((kinds[port[0].from] === 'hub' && !port[0].port) || port.length > 1)
       for (const wire of port)
         offered(wire.to, new Set()).forEach((id) => found.add(id));
   return found;
@@ -594,7 +597,9 @@ function cardElement(card) {
     body.textContent = card.summary || '';
     body.style.height = (h - 26 - (beatOption(card) ? CHOICE_ROW : 0)) + 'px';
     el.append(head, body);
-  } else if (card.kind !== 'hub') {
+  } else if (card.kind === 'hub') {
+    el.textContent = card.summary || '';    // a timed hub's seconds, set in Unity
+  } else {
     const head = document.createElement('div');
     head.className = 'head strike';
     const body = document.createElement('div');

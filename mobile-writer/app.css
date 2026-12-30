@@ -43,7 +43,7 @@
 .card.line .head { background: var(--line); }
 .card.condition { border-color: var(--condition); } .card.condition .head { background: var(--condition); }
 .card.beat { border-color: var(--beat); } .card.beat .head { background: var(--beat); }
-.card.hub { border-color: var(--hub); background: var(--hub); border-radius: 50%; }
+.card.hub { border-color: var(--hub); background: var(--hub); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #ddd; }
 .card.note { border-color: var(--note); background: #3a2d42; } .card.note .head { background: var(--note); }
 .card.todo .head::after { content: " - to do"; color: #ffb3ad; }
 .card.todo { border-color: var(--todo); }
