@@ -200,7 +200,7 @@ window.PORTFOLIO = {
       extraMedia: [{ src: 'assets/think_choice.gif', label: "Thinking on a choice, borrowing the hovered option's expression" }],
       itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1855978/the-dialogue-editor-emotional-storytelling' },
     { date: 'Dec 9, 2026', title: 'Replacing Articy: The Dialogue Editor',
-      desc: "Writing in Articy meant too much friction to communicate stage direction to Unity, so I built an integrated dialogue editor in Unity, instead. Dialogue appears directly in the dialogue box, and I attach stage direction (represented in units I call \"beats\") directly to letters in the dialogue and curate settings with UI instead of cryptic inline markup text. I've added quality of life improvements like spellcheck, custom dictionaries, and automatic soft hyphens.",
+      desc: "Writing in Articy meant too much friction to communicate stage direction to Unity, so I designed an integrated dialogue editor in Unity, instead. Dialogue appears directly in the dialogue box, and I attach stage direction (represented in units I call \"beats\") directly to letters in the dialogue and curate settings with UI instead of cryptic inline markup text. I've added quality of life improvements like spellcheck, custom dictionaries, and automatic soft hyphens.",
       media: 'assets/beat_bank.gif', mediaType: 'gif', mediaLabel: "The beat bank: a deleted letter's beat waiting to be reassigned",
       extraMedia: [{ src: 'assets/split_line.gif', label: 'Splitting and joining lines, with beats preserved' }],
       itchUrl: 'https://bluebeezle.itch.io/mitama-ji/devlog/1815732/replacing-articy-the-dialogue-editor' },
