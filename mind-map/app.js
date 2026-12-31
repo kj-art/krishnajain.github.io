@@ -723,47 +723,62 @@ function dragging(t) {
   };
 }
 
-// A PINCH RESIZES THE SELECTED CARD (his, 2026-12-29: "right now, pinching with two fingers zooms. how about if
-// there is one card selected, it sizes the card instead of zooming?" - anywhere on the screen, not only on the card:
-// "there's too little real estate to navigate pinches starting on the card. I think it's easy enough to deselect a
-// card before zooming"). Its text and its pictures together, by how far the fingers spread or close, and a width set
-// in Unity with them: drawn scaled while they move, its sizes set when they lift - rounded, the text to a 20th, a
-// picture to a hundredth as Unity's Bigger rounds it, the width to a pixel. A picture's limits, a quarter of the
-// usual to double, are how far the whole card goes, and the text stays above nothing. Off its heading style first,
-// keeping its look as its own, as Unity's Bigger does. One undo step.
+// A PINCH SETS THE SELECTED CARD'S WIDTH (his, 2026-12-29: "right now, pinching with two fingers zooms. how about
+// if there is one card selected, it sizes the card instead of zooming?" - anywhere on the screen, not only on the
+// card: "there's too little real estate to navigate pinches starting on the card. I think it's easy enough to
+// deselect a card before zooming"; and 2026-12-31, of it scaling everything: "I wanted it to replicate the Unity
+// version's scaling - the text remains the same size, its word wrap updating as only the card's WIDTH changed. not
+// its height"). Unity's grip, by fingers: the width spreads or closes with them, the words wrap in it at the size
+// they are and the height follows them; pictures and text keep their sizes. A whole pixel, never narrower than its
+// portraits, its checkbox and a little room for words (Unity's LeastWidth). Only the card is drawn again as the
+// fingers move - its middle stays put, so do its lines - and less than 3% is fingers settling: nothing changes. One
+// undo step.
 function resizing(t) {
   finishEdit();
-  const box = boxes.get(t);
-  const size0 = Headings.look(map, t).size, scales0 = t.pictures.map((p) => p.scale), width0 = t.width;
-  let least = 0.05 / size0, most = Infinity;
-  for (const s of scales0) {
-    least = Math.max(least, MapData.LEAST / s);
-    most = Math.min(most, MapData.MOST / s);
-  }
-  most = Math.max(most, least);
+  const width0 = t.width, from = boxes.get(t)?.w ?? size(t).w;
+  const least = PAD_X * 2 + t.pictures.filter((p) => p.beside).reduce((sum, p) => sum + pictureSize(p).w + PAD_X, 0)
+    + (t.check != null ? BASE * Headings.look(map, t).size + 4 : 0) + LEAST_WORDS;
+  const bySource = copyList();
   let k = 1;
   return {
     scale(by) {
-      k = Math.min(most, Math.max(least, by));
-      if (box)
-        box.el.style.transform = `scale(${k})`;
+      k = by;
+      t.width = Math.fround(Math.round(Math.max(least, from * k)));
+      redrawCard(t, bySource);
     },
     done() {
-      if (box)
-        box.el.style.transform = '';
-      if (Math.abs(k - 1) < 0.03)
-        return;    // fingers that only settled: nothing changes
-      const size = Math.max(0.05, Math.round(size0 * k * 20) / 20);
-      const scales = scales0.map((s) => Math.min(MapData.MOST, Math.max(MapData.LEAST, Math.round(s * k * 100) / 100)));
-      Headings.detach(map, t);
-      t.size = Math.fround(size);
-      t.pictures.forEach((p, i) => (p.scale = Math.fround(scales[i])));
-      if (width0 != null)
-        t.width = Math.fround(Math.round(width0 * k));
+      if (Math.abs(k - 1) < 0.03) {
+        t.width = width0;    // fingers that only settled: nothing changes
+        render();
+        return;
+      }
       if (!commit())
         render();
     },
   };
+}
+
+// One card drawn again where it is, for a change while fingers move - the whole map is drawn when they lift.
+function redrawCard(t, bySource) {
+  const box = boxes.get(t);
+  if (!box)
+    return;
+  const el = topicElement(t, bySource);
+  box.el.replaceWith(el);
+  const entry = sized.topics.find((x) => x.el === box.el);
+  if (entry) {
+    entry.el = el;
+    readable([entry]);
+  }
+  box.el = el;
+  box.w = el.offsetWidth;
+  box.h = el.offsetHeight;
+  const spot = MapData.spot(t);
+  box.x = spot.x - box.w / 2;
+  box.y = spot.y - box.h / 2;
+  el.style.left = box.x + 'px';
+  el.style.top = box.y + 'px';
+  renderLines();
 }
 
 function select(t) {
@@ -1883,7 +1898,7 @@ View.attach($('#map'), {
   max: CLOSEST,
   press,
   tap,
-  pinch: () => (selected && !choosing && boxes.has(selected) ? resizing(selected) : null),    // with a card selected, it's resized
+  pinch: () => (selected && !choosing && boxes.has(selected) ? resizing(selected) : null),    // with a card selected, its width
   done: () => store.set('view', view),
 });
 
